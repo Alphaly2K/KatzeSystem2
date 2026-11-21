@@ -220,7 +220,7 @@ pub struct ApiV1 {
 
 static API: ApiV1 = ApiV1 {
     abi_major: 1,
-    abi_minor: 6,
+    abi_minor: 7,
     struct_size: size_of::<ApiV1>() as u32,
     reserved: 0,
     copy_last_error,

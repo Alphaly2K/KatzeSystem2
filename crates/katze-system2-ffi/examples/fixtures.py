@@ -170,9 +170,12 @@ system = b"".join([
     native(11, 0, 4, 8, 12, 16, 20, 24),
     native(629, 64, 128, 144),
     native(445, 160),
+    native(10, 176),
+    native(1039, 192),
     instruction(0x3B),
 ])
 (root / "system.kcs").write_bytes(kcs(system, [
     (64, b"%d[G0]-%d[G4]-%d[G12] %d[G16]:%d[G20]:%d[G24] (%d[G8])"),
     (128, b"--demo"), (144, b"sandbox"), (160, "猫".encode("cp932")),
+    (176, "猫\\n".encode("cp932")), (192, "あ\\n".encode("utf-8")),
 ]))

@@ -135,6 +135,7 @@ impl Create {
             game,
             host,
             window,
+            system,
             window_closed: false,
             size,
         })
@@ -145,6 +146,7 @@ pub(super) struct Session {
     game: GameRuntime,
     host: Host,
     window: Option<window::Services>,
+    system: Option<SystemHostV1>,
     window_closed: bool,
     pub(super) size: [u32; 2],
 }
@@ -167,6 +169,9 @@ impl Session {
                 system_time_ms: time.system_time_ms,
             })
             .map_err(Failure::runtime)?;
+        if let Some(system) = self.system {
+            system.dispatch_clipboard(&mut self.game);
+        }
         match outcome {
             FrameOutcome::Running {
                 interface_language_refreshed,

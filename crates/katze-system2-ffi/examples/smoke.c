@@ -590,6 +590,27 @@ static KatzeStatus system_message(uint64_t context, uint32_t task, const uint16_
     return KATZE_ABSENT;
 }
 
+static void clipboard(uint64_t context, uint32_t task, uint32_t encoding, KatzeBytes text) {
+    Host *host = host_of(context);
+    assert(task == 3);
+    switch (host->system_requests++) {
+    case 3: {
+        static const uint8_t raw[] = {0x94,0x4c,13,10};
+        assert(encoding == KATZE_CLIPBOARD_SCRIPT);
+        assert(text.len == sizeof(raw) && !memcmp(text.data, raw, sizeof(raw)));
+        break;
+    }
+    case 4: {
+        static const uint16_t wide[] = {0x3042,13,10};
+        assert(encoding == KATZE_CLIPBOARD_UTF16);
+        assert(text.len == sizeof(wide) && !memcmp(text.data, wide, sizeof(wide)));
+        break;
+    }
+    default:
+        abort();
+    }
+}
+
 static void *step_on_host_thread(void *context) {
     Host *host = context;
     uint32_t flags = UINT32_MAX;
@@ -621,7 +642,7 @@ int main(int argc, char *argv[]) {
     must(get_api(KATZE_ABI_MAJOR, offsetof(KatzeApiV1, create_with_movie), &api));
     const KatzeApiV1 *extended;
     must(get_api(KATZE_ABI_MAJOR, sizeof(KatzeApiV1), &extended));
-    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 6 &&
+    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 7 &&
            api->struct_size >= sizeof(*api));
     const KatzeApiV1 *unsupported = api;
     assert(get_api(2, 0, &unsupported) == KATZE_E_VERSION && !unsupported);
@@ -867,16 +888,20 @@ int main(int argc, char *argv[]) {
     const KatzeSystemHostV1 system_host = {
         .struct_size = sizeof(system_host), .context = system_services.context,
         .local_date_time = local_date_time, .open = open_system, .message_box = system_message,
+        .clipboard = clipboard,
     };
     extensions.window = NULL;
     extensions.system = &system_host;
     must(api->create_with_extensions(&system_create, &extensions, &system.session));
     time = (KatzeFrameTime){1, 1, 17};
     must(api->step(system.session, &time, &flags));
-    assert(!flags && system.system_requests == 3);
+    assert(!flags && system.system_requests == 5);
+    time = (KatzeFrameTime){2, 1, 34};
+    must(api->step(system.session, &time, &flags));
+    assert(!flags && system.system_requests == 5);
     must(api->destroy(system.session));
     assert(system.opened == system.closed);
     assert(!dlclose(library));
-    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM, particles, models, window requests and state, system requests, sequence capture and shutdown passed");
+    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM, particles, models, window requests and state, system requests, clipboard, sequence capture and shutdown passed");
     return 0;
 }

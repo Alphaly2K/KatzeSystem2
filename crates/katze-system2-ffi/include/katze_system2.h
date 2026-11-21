@@ -328,6 +328,8 @@ typedef struct KatzeLocalDateTime {
     uint16_t year, month, weekday, day, hour, minute, second;
 } KatzeLocalDateTime;
 
+enum { KATZE_CLIPBOARD_SCRIPT = 1, KATZE_CLIPBOARD_UTF16 = 2 };
+
 /* All callbacks are optional. local_date_time returns nonzero when available.
  * weekday is Sunday (0) through Saturday (6). Open fields retain the script's
  * original bytes. The message has no UTF-16 terminator in its length.
@@ -342,6 +344,10 @@ typedef struct KatzeSystemHostV1 {
                         KatzeBytes parameters, KatzeBytes directory);
     KatzeStatus (*message_box)(uint64_t context, uint32_t task_id, const uint16_t *text,
                                size_t text_len);
+    /* ABI 1.7. Receives requests in order after a successful update. Text
+     * contains no terminator and is valid during the callback. Use the script
+     * encoding for SCRIPT. UTF16 uses native endian and a byte length. */
+    void (*clipboard)(uint64_t context, uint32_t task_id, uint32_t encoding, KatzeBytes text);
 } KatzeSystemHostV1;
 
 typedef struct KatzeExtensionsV1 {

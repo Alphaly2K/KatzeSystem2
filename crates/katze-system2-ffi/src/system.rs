@@ -1,7 +1,8 @@
 use super::{Bytes, Failure, FfiResult, Status, read_info, services::callback_status};
 use katze_system2::{
     Error, Result,
-    host::platform::{LocalDateTime, SystemServices},
+    host::platform::{ClipboardText, LocalDateTime, SystemServices},
+    session::GameRuntime,
 };
 
 #[repr(C)]
@@ -19,10 +20,11 @@ pub struct DateTime {
 type LocalTime = unsafe extern "C" fn(u64, *mut DateTime) -> u32;
 type Open = unsafe extern "C" fn(u64, u32, Bytes, Bytes, Bytes) -> Status;
 type MessageBox = unsafe extern "C" fn(u64, u32, *const u16, usize) -> Status;
+type Clipboard = unsafe extern "C" fn(u64, u32, u32, Bytes);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct SystemHostV1 {
+struct SystemPrefix {
     struct_size: u32,
     reserved: u32,
     context: u64,
@@ -31,21 +33,52 @@ pub struct SystemHostV1 {
     message_box: Option<MessageBox>,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SystemHostV1 {
+    prefix: SystemPrefix,
+    clipboard: Option<Clipboard>,
+}
+
 impl SystemHostV1 {
     pub(super) unsafe fn read(info: *const Self) -> FfiResult<Self> {
-        let info = unsafe { read_info(info)? };
-        if info.reserved != 0 {
+        let prefix = unsafe { read_info(info.cast::<SystemPrefix>())? };
+        if prefix.reserved != 0 {
             return Err(Failure::invalid("System host reserved field must be zero"));
         }
-        Ok(info)
+        let clipboard = if prefix.struct_size as usize >= size_of::<Self>() {
+            unsafe { std::ptr::addr_of!((*info).clipboard).read() }
+        } else {
+            None
+        };
+        Ok(Self { prefix, clipboard })
+    }
+
+    pub(super) fn dispatch_clipboard(self, game: &mut GameRuntime) {
+        let Some(callback) = self.clipboard else {
+            return;
+        };
+        for request in game.take_clipboard_requests() {
+            let (encoding, text) = match &request.text {
+                ClipboardText::Bytes(bytes) => (1, Bytes::of(bytes)),
+                ClipboardText::Utf16(units) => (
+                    2,
+                    Bytes {
+                        data: units.as_ptr().cast(),
+                        len: std::mem::size_of_val(units.as_slice()),
+                    },
+                ),
+            };
+            unsafe { callback(self.prefix.context, request.task_id, encoding, text) };
+        }
     }
 }
 
 impl SystemServices for SystemHostV1 {
     fn local_date_time(&mut self) -> Option<LocalDateTime> {
-        let local_date_time = self.local_date_time?;
+        let local_date_time = self.prefix.local_date_time?;
         let mut date = DateTime::default();
-        let available = unsafe { local_date_time(self.context, &mut date) };
+        let available = unsafe { local_date_time(self.prefix.context, &mut date) };
         (available != 0).then_some(LocalDateTime {
             year: date.year,
             month: date.month,
@@ -65,11 +98,12 @@ impl SystemServices for SystemHostV1 {
         directory: &[u8],
     ) -> Result<()> {
         let callback = self
+            .prefix
             .open
             .ok_or_else(|| Error::new(0, "Host system open callback is unavailable"))?;
         let status = unsafe {
             callback(
-                self.context,
+                self.prefix.context,
                 task_id,
                 Bytes::of(target),
                 Bytes::of(parameters),
@@ -82,9 +116,10 @@ impl SystemServices for SystemHostV1 {
 
     fn message_box(&mut self, task_id: u32, text: &[u16]) -> Result<()> {
         let callback = self
+            .prefix
             .message_box
             .ok_or_else(|| Error::new(0, "Host message box callback is unavailable"))?;
-        let status = unsafe { callback(self.context, task_id, text.as_ptr(), text.len()) };
+        let status = unsafe { callback(self.prefix.context, task_id, text.as_ptr(), text.len()) };
         callback_status(status, "system message box")?;
         Ok(())
     }
