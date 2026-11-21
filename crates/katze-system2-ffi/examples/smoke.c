@@ -114,6 +114,10 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
         assert(request->mode == KATZE_ARCHIVE_FIRST);
         name = "system.kcs";
     }
+    if (name_is(request->name.bytes, "text-entry.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "text-entry.kcs";
+    }
     static const char *const model_files[] = {
         "actor.fes", "model.pfl", "actor.psz", "face.dif", "shared.inc", "body.dif",
     };
@@ -190,6 +194,18 @@ static KatzeStatus store(uint64_t context, const KatzeStoreRequest *request,
     default:
         assert(0 && "Unexpected storage operation");
     }
+    return KATZE_OK;
+}
+
+static KatzeStatus store_text_entry(uint64_t context, const KatzeStoreRequest *request,
+                                    KatzeStoreMetadata *metadata) {
+    Host *host = host_of(context);
+    (void)metadata;
+    assert(request->operation == KATZE_FILE_APPEND && request->task_id == 3);
+    assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "input.log"));
+    assert(host->appended < 2);
+    assert(name_is(request->data, host->appended == 0 ? "1:\x82\xa0\r\n" : "2:\r\n"));
+    ++host->appended;
     return KATZE_OK;
 }
 
@@ -633,6 +649,73 @@ static void *present_until_stopped(void *context) {
     return NULL;
 }
 
+typedef struct TextReply {
+    KatzeSession session;
+    uint64_t request;
+    KatzeBytes answer;
+    uint32_t accepted;
+} TextReply;
+
+static void *reply_to_text_entry(void *context) {
+    TextReply *reply = context;
+    must(api->complete_text_entry(reply->session, reply->request, &reply->answer, &reply->accepted));
+    return NULL;
+}
+
+static void check_text_entry(Host *host, KatzeCreateInfo create) {
+    static const KatzeBytes entry = BYTES("text-entry");
+    static const KatzeBytes malformed = BYTES("\xff");
+    static const KatzeBytes answer = BYTES("\xe3\x81\x82");
+    KatzeHostV1 callbacks = *create.host;
+    callbacks.context = (uint64_t)(uintptr_t)host;
+    callbacks.store = store_text_entry;
+    create.entry = entry;
+    create.host = &callbacks;
+    must(api->create(&create, &host->session));
+
+    uint64_t first, current;
+    size_t length;
+    uint32_t flags, accepted;
+    must(api->text_entry(host->session, &current, NULL, 0, &length));
+    assert(current == 0 && length == 0);
+    KatzeFrameTime time = {1, 1, 17};
+    must(api->step(host->session, &time, &flags));
+    assert(api->text_entry(host->session, &first, NULL, 0, &length) == KATZE_E_BUFFER);
+    assert(first != 0 && length == 3);
+    uint8_t initial[4] = {0, 0, 0, 0xcf};
+    must(api->text_entry(host->session, &current, initial, sizeof(initial), &length));
+    assert(current == first && length == 3 && !memcmp(initial, "\xe7\x8c\xab\xcf", 4));
+
+    time = (KatzeFrameTime){2, 1, 34};
+    must(api->step(host->session, &time, &flags));
+    must(api->complete_text_entry(host->session, first, &answer, &accepted));
+    assert(accepted == 0);
+    must(api->text_entry(host->session, &current, initial, sizeof(initial), &length));
+    assert(current != 0 && current != first && length == 3);
+    assert(api->complete_text_entry(host->session, current, &malformed, &accepted) == KATZE_E_INVALID);
+    TextReply reply = {host->session, current, answer, 0};
+    pthread_t caller;
+    assert(!pthread_create(&caller, NULL, reply_to_text_entry, &reply));
+    assert(!pthread_join(caller, NULL));
+    assert(reply.accepted == 1);
+    must(api->complete_text_entry(host->session, current, NULL, &accepted));
+    assert(accepted == 0);
+
+    time = (KatzeFrameTime){3, 1, 51};
+    must(api->step(host->session, &time, &flags));
+    must(api->text_entry(host->session, &current, NULL, 0, &length));
+    assert(host->appended == 1 && current != 0 && length == 0);
+    must(api->complete_text_entry(host->session, current, NULL, &accepted));
+    assert(accepted == 1);
+    time = (KatzeFrameTime){4, 1, 68};
+    must(api->step(host->session, &time, &flags));
+    assert(host->appended == 2);
+    must(api->text_entry(host->session, &current, NULL, 0, &length));
+    assert(current == 0 && length == 0);
+    must(api->destroy(host->session));
+    assert(host->opened == host->closed);
+}
+
 int main(int argc, char *argv[]) {
     if (argc != 3) {
         fprintf(stderr, "usage: %s SHARED_LIBRARY FIXTURE_DIRECTORY\n", argv[0]);
@@ -644,8 +727,10 @@ int main(int argc, char *argv[]) {
     assert(get_api);
     must(get_api(KATZE_ABI_MAJOR, offsetof(KatzeApiV1, create_with_movie), &api));
     const KatzeApiV1 *extended;
+    must(get_api(KATZE_ABI_MAJOR, offsetof(KatzeApiV1, text_entry), &extended));
+    assert(api == extended);
     must(get_api(KATZE_ABI_MAJOR, sizeof(KatzeApiV1), &extended));
-    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 7 &&
+    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 8 &&
            api->struct_size >= sizeof(*api));
     const KatzeApiV1 *unsupported = api;
     assert(get_api(2, 0, &unsupported) == KATZE_E_VERSION && !unsupported);
@@ -929,7 +1014,9 @@ int main(int argc, char *argv[]) {
     assert(!flags && system.system_requests == 5);
     must(api->destroy(system.session));
     assert(system.opened == system.closed);
+    Host text = { .root = argv[2] };
+    check_text_entry(&text, create);
     assert(!dlclose(library));
-    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM, particles, models, window requests and state, system requests, clipboard, sequence capture and shutdown passed");
+    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM, particles, models, window requests and state, system requests, clipboard, text entry, sequence capture and shutdown passed");
     return 0;
 }

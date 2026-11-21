@@ -15,6 +15,8 @@ use katze_system2::{
     session::{FrameOutcome, FrameTime as GameTime, GameRuntime, GameSetup},
 };
 
+use std::sync::Arc;
+
 pub(super) struct Create {
     startup: Vec<u8>,
     entry: Vec<u8>,
@@ -137,6 +139,8 @@ impl Create {
             window,
             system,
             window_closed: false,
+            text_request: None,
+            text_request_id: 0,
             size,
         })
     }
@@ -148,6 +152,8 @@ pub(super) struct Session {
     window: Option<window::Services>,
     system: Option<SystemHostV1>,
     window_closed: bool,
+    text_request: Option<Arc<str>>,
+    text_request_id: u64,
     pub(super) size: [u32; 2],
 }
 
@@ -185,6 +191,40 @@ impl Session {
             }
             FrameOutcome::Exited => Ok(1),
         }
+    }
+
+    pub(super) fn text_entry(&mut self) -> FfiResult<(u64, Option<Arc<str>>)> {
+        let Some(request) = self.game.text_entry_request() else {
+            self.text_request = None;
+            return Ok((0, None));
+        };
+        if !self
+            .text_request
+            .as_ref()
+            .is_some_and(|previous| Arc::ptr_eq(previous, &request))
+        {
+            self.text_request_id = self
+                .text_request_id
+                .checked_add(1)
+                .ok_or_else(Failure::internal)?;
+            self.text_request = Some(request.clone());
+        }
+        Ok((self.text_request_id, Some(request)))
+    }
+
+    pub(super) fn complete_text_entry(&mut self, id: u64, text: Option<&str>) -> FfiResult<bool> {
+        let Some(request) = &self.text_request else {
+            return Ok(false);
+        };
+        if id != self.text_request_id {
+            return Ok(false);
+        }
+        let accepted = self
+            .game
+            .complete_text_entry(request, text)
+            .map_err(Failure::runtime)?;
+        self.text_request = None;
+        Ok(accepted)
     }
 
     pub(super) fn present(&mut self) -> FfiResult<()> {

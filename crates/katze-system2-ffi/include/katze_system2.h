@@ -418,6 +418,16 @@ typedef struct KatzeApiV1 {
      * rectangle uses the logical surface. A missing mode leaves iswindow
      * unavailable. NULL clears both fields. */
     KatzeStatus (*set_window_state)(KatzeSession, const KatzeWindowState *);
+    /* ABI 1.8. Returns the pending request ID and initial UTF-8 text without
+     * a terminator. A zero ID means no request. On E_BUFFER, retry with the
+     * reported byte capacity. Each call reports the request current at that call. */
+    KatzeStatus (*text_entry)(KatzeSession, uint64_t *request, uint8_t *output,
+                              size_t capacity, size_t *required);
+    /* ABI 1.8. Submit UTF-8 or pass NULL to cancel. A non-NULL empty view
+     * submits an empty string. A stale or already handled ID returns OK with
+     * accepted set to zero. IDs are local to their sessions. */
+    KatzeStatus (*complete_text_entry)(KatzeSession, uint64_t request, const KatzeBytes *text,
+                                       uint32_t *accepted);
 } KatzeApiV1;
 
 typedef KatzeStatus (*KatzeGetApi)(uint32_t major, uint32_t minimum_size, const KatzeApiV1 **out);

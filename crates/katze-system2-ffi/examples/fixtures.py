@@ -187,3 +187,25 @@ system = b"".join([
     (128, b"--demo"), (144, b"sandbox"), (160, "猫".encode("cp932")),
     (176, "猫\\n".encode("cp932")), (192, "あ\\n".encode("utf-8")),
 ]))
+
+text_entry = b"".join([
+    native(151, 64),
+    native(65),
+    native(151, 64),
+    native(65),
+    native(152),
+    instruction(0x26, 0),
+    native(153, 4),
+    native(567, 96, 112),
+    native(151, 128),
+    native(65),
+    native(152),
+    instruction(0x26, 0),
+    native(153, 4),
+    native(567, 96, 112),
+    instruction(0x3B),
+])
+(root / "text-entry.kcs").write_bytes(kcs(text_entry, [
+    (64, "猫".encode("cp932")), (96, b"input.log"),
+    (112, b"%d[G0]:%s[G4]"), (128, b""),
+]))

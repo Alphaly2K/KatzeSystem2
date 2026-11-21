@@ -216,11 +216,13 @@ pub struct ApiV1 {
     create_with_extensions:
         unsafe extern "C" fn(*const CreateInfo, *const ExtensionsV1, *mut Handle) -> Status,
     set_window_state: unsafe extern "C" fn(Handle, *const window::State) -> Status,
+    text_entry: unsafe extern "C" fn(Handle, *mut u64, *mut u8, usize, *mut usize) -> Status,
+    complete_text_entry: unsafe extern "C" fn(Handle, u64, *const Bytes, *mut u32) -> Status,
 }
 
 static API: ApiV1 = ApiV1 {
     abi_major: 1,
-    abi_minor: 7,
+    abi_minor: 8,
     struct_size: size_of::<ApiV1>() as u32,
     reserved: 0,
     copy_last_error,
@@ -233,6 +235,8 @@ static API: ApiV1 = ApiV1 {
     create_with_movie,
     create_with_extensions,
     set_window_state,
+    text_entry,
+    complete_text_entry,
 };
 
 /// Query the table for the requested major version and required byte prefix.
@@ -429,5 +433,63 @@ unsafe extern "C" fn set_window_state(handle: Handle, state: *const window::Stat
             session.set_window_state(content, mode);
             Ok(())
         })
+    })
+}
+
+unsafe extern "C" fn text_entry(
+    handle: Handle,
+    request: *mut u64,
+    output: *mut u8,
+    capacity: usize,
+    required: *mut usize,
+) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        check_span(request, 1)?;
+        check_span(output, capacity)?;
+        check_span(required, 1)?;
+        let (id, text) = worker::call(handle, session::Session::text_entry)?;
+        let bytes = text.as_deref().unwrap_or_default().as_bytes();
+        unsafe {
+            request.write(id);
+            required.write(bytes.len());
+        }
+        if capacity < bytes.len() {
+            return Err(Failure(
+                BUFFER,
+                "Text entry output buffer is too small".into(),
+            ));
+        }
+        if !bytes.is_empty() {
+            unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), output, bytes.len()) };
+        }
+        Ok(())
+    })
+}
+
+unsafe extern "C" fn complete_text_entry(
+    handle: Handle,
+    request: u64,
+    text: *const Bytes,
+    accepted: *mut u32,
+) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        check_span(accepted, 1)?;
+        let text = if text.is_null() {
+            None
+        } else {
+            check_span(text, 1)?;
+            let text = unsafe { text.read() };
+            let bytes = unsafe { view(text.data, text.len)? };
+            let text = std::str::from_utf8(bytes)
+                .map_err(|_| Failure::invalid("Text entry requires UTF-8"))?;
+            Some(text.to_owned())
+        };
+        let result = worker::call(handle, move |session| {
+            session.complete_text_entry(request, text.as_deref())
+        })?;
+        unsafe { accepted.write(u32::from(result)) };
+        Ok(())
     })
 }
