@@ -324,6 +324,26 @@ typedef struct KatzeWindowHostV1 {
     uint32_t (*confirm_close)(uint64_t context);
 } KatzeWindowHostV1;
 
+typedef struct KatzeLocalDateTime {
+    uint16_t year, month, weekday, day, hour, minute, second;
+} KatzeLocalDateTime;
+
+/* All callbacks are optional. local_date_time returns nonzero when available.
+ * weekday is Sunday (0) through Saturday (6). Open fields retain the script's
+ * original bytes. The message has no UTF-16 terminator in its length.
+ * OK and ABSENT both complete open and message_box. Negative statuses report
+ * integration errors. The callback data can be copied before returning. */
+typedef struct KatzeSystemHostV1 {
+    uint32_t struct_size; /* sizeof(KatzeSystemHostV1) */
+    uint32_t reserved; /* Zero. */
+    uint64_t context;
+    uint32_t (*local_date_time)(uint64_t context, KatzeLocalDateTime *out);
+    KatzeStatus (*open)(uint64_t context, uint32_t task_id, KatzeBytes target,
+                        KatzeBytes parameters, KatzeBytes directory);
+    KatzeStatus (*message_box)(uint64_t context, uint32_t task_id, const uint16_t *text,
+                               size_t text_len);
+} KatzeSystemHostV1;
+
 typedef struct KatzeExtensionsV1 {
     uint32_t struct_size; /* sizeof(KatzeExtensionsV1) */
     uint32_t reserved; /* Zero. */
@@ -331,6 +351,7 @@ typedef struct KatzeExtensionsV1 {
     const KatzeParticleHostV1 *particle;
     const KatzeModelHostV1 *model; /* Fill only when abi_minor >= 3. */
     const KatzeWindowHostV1 *window; /* Fill only when abi_minor >= 4. */
+    const KatzeSystemHostV1 *system; /* Fill only when abi_minor >= 6. */
 } KatzeExtensionsV1;
 
 enum { KATZE_WINDOW_CONTENT = 1, KATZE_WINDOW_MODE = 2 };

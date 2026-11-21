@@ -165,3 +165,14 @@ window_state = b"".join([
 ])
 (root / "window-state.kcs").write_bytes(kcs(window_state, [(64, b"window-state"), (96, b"bounds"), (112, b"wr")]))
 (root / "window-state.fes").write_bytes(b"#START\ngetconf 5 iswindow\nwait 100\n")
+
+system = b"".join([
+    native(11, 0, 4, 8, 12, 16, 20, 24),
+    native(629, 64, 128, 144),
+    native(445, 160),
+    instruction(0x3B),
+])
+(root / "system.kcs").write_bytes(kcs(system, [
+    (64, b"%d[G0]-%d[G4]-%d[G12] %d[G16]:%d[G20]:%d[G24] (%d[G8])"),
+    (128, b"--demo"), (144, b"sandbox"), (160, "猫".encode("cp932")),
+]))

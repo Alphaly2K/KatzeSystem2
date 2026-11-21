@@ -35,6 +35,7 @@ typedef struct Host {
     size_t model_pending_checks, model_presented;
     uint32_t model_until;
     unsigned fullscreen_toggles, minimize_calls, close_confirmations;
+    unsigned system_requests;
 } Host;
 
 static Host *host_of(uint64_t context) {
@@ -105,6 +106,10 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
     } else if (name_is(request->name.bytes, "window-state.fes")) {
         assert(request->mode == KATZE_LOOSE_FIRST);
         name = "window-state.fes";
+    }
+    if (name_is(request->name.bytes, "system.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "system.kcs";
     }
     static const char *const model_files[] = {
         "actor.fes", "model.pfl", "actor.psz", "face.dif", "shared.inc", "body.dif",
@@ -561,6 +566,30 @@ static uint32_t confirm_close(uint64_t context) {
     return ++host_of(context)->close_confirmations == 2;
 }
 
+static uint32_t local_date_time(uint64_t context, KatzeLocalDateTime *out) {
+    Host *host = host_of(context);
+    assert(host->system_requests++ == 0);
+    *out = (KatzeLocalDateTime){2042, 2, 5, 8, 19, 4, 27};
+    return 1;
+}
+
+static KatzeStatus open_system(uint64_t context, uint32_t task, KatzeBytes target,
+                               KatzeBytes parameters, KatzeBytes directory) {
+    Host *host = host_of(context);
+    assert(host->system_requests++ == 1 && task == 3);
+    assert(name_is(target, "2042-2-8 19:4:27 (5)"));
+    assert(name_is(parameters, "--demo") && name_is(directory, "sandbox"));
+    return KATZE_ABSENT;
+}
+
+static KatzeStatus system_message(uint64_t context, uint32_t task, const uint16_t *text,
+                                  size_t count) {
+    Host *host = host_of(context);
+    assert(host->system_requests++ == 2 && task == 3);
+    assert(count == 1 && text[0] == 0x732b);
+    return KATZE_ABSENT;
+}
+
 static void *step_on_host_thread(void *context) {
     Host *host = context;
     uint32_t flags = UINT32_MAX;
@@ -592,7 +621,7 @@ int main(int argc, char *argv[]) {
     must(get_api(KATZE_ABI_MAJOR, offsetof(KatzeApiV1, create_with_movie), &api));
     const KatzeApiV1 *extended;
     must(get_api(KATZE_ABI_MAJOR, sizeof(KatzeApiV1), &extended));
-    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 5 &&
+    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 6 &&
            api->struct_size >= sizeof(*api));
     const KatzeApiV1 *unsupported = api;
     assert(get_api(2, 0, &unsupported) == KATZE_E_VERSION && !unsupported);
@@ -828,7 +857,26 @@ int main(int argc, char *argv[]) {
     assert(!flags && state.appended == 2 && state.file_opens == state.file_closes);
     must(api->destroy(state.session));
     assert(state.opened == state.closed);
+    Host system = { .root = argv[2] };
+    KatzeHostV1 system_services = services;
+    system_services.context = (uint64_t)(uintptr_t)&system;
+    KatzeCreateInfo system_create = create;
+    static const KatzeBytes system_entry = BYTES("system");
+    system_create.host = &system_services;
+    system_create.entry = system_entry;
+    const KatzeSystemHostV1 system_host = {
+        .struct_size = sizeof(system_host), .context = system_services.context,
+        .local_date_time = local_date_time, .open = open_system, .message_box = system_message,
+    };
+    extensions.window = NULL;
+    extensions.system = &system_host;
+    must(api->create_with_extensions(&system_create, &extensions, &system.session));
+    time = (KatzeFrameTime){1, 1, 17};
+    must(api->step(system.session, &time, &flags));
+    assert(!flags && system.system_requests == 3);
+    must(api->destroy(system.session));
+    assert(system.opened == system.closed);
     assert(!dlclose(library));
-    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM, particles, models, window requests and state, sequence capture and shutdown passed");
+    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM, particles, models, window requests and state, system requests, sequence capture and shutdown passed");
     return 0;
 }

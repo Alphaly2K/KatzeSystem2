@@ -24,7 +24,7 @@ impl Host {
     }
 }
 
-fn callback_status(status: Status, operation: &str) -> Result<bool> {
+pub(super) fn callback_status(status: Status, operation: &str) -> Result<bool> {
     match status {
         OK => Ok(true),
         ABSENT => Ok(false),

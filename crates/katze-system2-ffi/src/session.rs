@@ -2,6 +2,7 @@ use super::{
     CreateInfo, Failure, FfiResult, FrameTime,
     graphics::PRESENT,
     services::{Host, Resources},
+    system::SystemHostV1,
     view, window,
 };
 use katze_system2::{
@@ -64,6 +65,7 @@ impl Create {
         particle: Option<super::particle::Services>,
         model: Option<super::model::Services>,
         window: Option<window::Services>,
+        system: Option<SystemHostV1>,
     ) -> FfiResult<Session> {
         let mut setup = GameSetup::standard().map_err(Failure::runtime)?;
         let optional = |bytes: &Vec<u8>| (!bytes.is_empty()).then_some(());
@@ -115,6 +117,9 @@ impl Create {
         }
         if let Some(model) = model {
             setup.set_model_services(model);
+        }
+        if let Some(system) = system {
+            setup.set_system_services(system);
         }
         let mut fonts = Fonts::new();
         fonts.set_resource_loader(move |name| host.open_font(name));

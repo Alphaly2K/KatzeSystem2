@@ -7,6 +7,7 @@ mod particle;
 mod services;
 mod session;
 mod source;
+mod system;
 mod window;
 mod worker;
 
@@ -22,6 +23,7 @@ use std::{
     mem::{offset_of, size_of},
     panic, ptr, slice,
 };
+use system::SystemHostV1;
 use window::WindowHostV1;
 
 pub type Status = i32;
@@ -179,6 +181,7 @@ pub struct ExtensionsV1 {
     prefix: ExtensionsPrefix,
     model: *const ModelHostV1,
     window: *const WindowHostV1,
+    system: *const SystemHostV1,
 }
 
 #[repr(C)]
@@ -217,7 +220,7 @@ pub struct ApiV1 {
 
 static API: ApiV1 = ApiV1 {
     abi_major: 1,
-    abi_minor: 5,
+    abi_minor: 6,
     struct_size: size_of::<ApiV1>() as u32,
     reserved: 0,
     copy_last_error,
@@ -296,6 +299,7 @@ unsafe extern "C" fn create_with_movie(
         },
         model: ptr::null(),
         window: ptr::null(),
+        system: ptr::null(),
     };
     unsafe { create_with_extensions(info, &extensions, out) }
 }
@@ -311,7 +315,8 @@ unsafe extern "C" fn create_with_extensions(
         unsafe { out.write(0) };
         let info = unsafe { read_info(info)? };
         let host = Host::new(unsafe { read_info(info.host)? })?;
-        let (mut movie, mut particle, mut model, mut window) = (None, None, None, None);
+        let (mut movie, mut particle, mut model, mut window, mut system) =
+            (None, None, None, None, None);
         if !extensions.is_null() {
             let prefix = unsafe { read_info(extensions.cast::<ExtensionsPrefix>())? };
             if prefix.reserved != 0 {
@@ -332,15 +337,22 @@ unsafe extern "C" fn create_with_extensions(
                     model = Some(unsafe { model::Services::read(model_info)? });
                 }
             }
-            if size >= size_of::<ExtensionsV1>() {
+            if size >= offset_of!(ExtensionsV1, system) {
                 let window_info = unsafe { ptr::addr_of!((*extensions).window).read() };
                 if !window_info.is_null() {
                     window = Some(unsafe { window::Services::read(window_info)? });
                 }
             }
+            if size >= size_of::<ExtensionsV1>() {
+                let system_info = unsafe { ptr::addr_of!((*extensions).system).read() };
+                if !system_info.is_null() {
+                    system = Some(unsafe { SystemHostV1::read(system_info)? });
+                }
+            }
         }
         let setup = unsafe { Create::copy(info)? };
-        let handle = worker::start(move || setup.start(host, movie, particle, model, window))?;
+        let handle =
+            worker::start(move || setup.start(host, movie, particle, model, window, system))?;
         unsafe { out.write(handle) };
         Ok(())
     })
