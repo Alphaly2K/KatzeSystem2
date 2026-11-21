@@ -1,0 +1,71 @@
+use super::{Failure, FfiResult, OK, Status, read_info};
+use katze_system2::{Error, Result, host::platform::WindowServices};
+
+type ToggleFullscreen = unsafe extern "C" fn(u64, *mut u32) -> Status;
+type Minimize = unsafe extern "C" fn(u64) -> Status;
+type ConfirmClose = unsafe extern "C" fn(u64) -> u32;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct WindowHostV1 {
+    struct_size: u32,
+    reserved: u32,
+    context: u64,
+    toggle_fullscreen: Option<ToggleFullscreen>,
+    minimize: Option<Minimize>,
+    confirm_close: Option<ConfirmClose>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Services {
+    context: u64,
+    toggle_fullscreen: ToggleFullscreen,
+    minimize: Minimize,
+    confirm_close: ConfirmClose,
+}
+
+impl Services {
+    pub(super) unsafe fn read(info: *const WindowHostV1) -> FfiResult<Self> {
+        let info = unsafe { read_info(info)? };
+        if info.reserved != 0 {
+            return Err(Failure::invalid("Window host reserved field must be zero"));
+        }
+        let (Some(toggle_fullscreen), Some(minimize), Some(confirm_close)) =
+            (info.toggle_fullscreen, info.minimize, info.confirm_close)
+        else {
+            return Err(Failure::invalid("Window host callbacks are required"));
+        };
+        Ok(Self {
+            context: info.context,
+            toggle_fullscreen,
+            minimize,
+            confirm_close,
+        })
+    }
+}
+
+impl WindowServices for Services {
+    fn toggle_fullscreen(&mut self) -> Result<bool> {
+        let mut fullscreen = 0;
+        let status = unsafe { (self.toggle_fullscreen)(self.context, &mut fullscreen) };
+        check_status(status, "toggle fullscreen")?;
+        Ok(fullscreen != 0)
+    }
+
+    fn minimize(&mut self) -> Result<()> {
+        let status = unsafe { (self.minimize)(self.context) };
+        check_status(status, "minimize")
+    }
+
+    fn confirm_close(&mut self) -> bool {
+        unsafe { (self.confirm_close)(self.context) != 0 }
+    }
+}
+
+fn check_status(status: Status, operation: &str) -> Result<()> {
+    if status == OK {
+        Ok(())
+    } else {
+        Err(Error::new(0, format!("Host {operation} returned {status}")))
+    }
+}

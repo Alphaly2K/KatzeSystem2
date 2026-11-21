@@ -2,7 +2,7 @@ use super::{
     CreateInfo, Failure, FfiResult, FrameTime,
     graphics::PRESENT,
     services::{Host, Resources},
-    view,
+    view, window,
 };
 use katze_system2::{
     host::{font::Fonts, graphics::Surface, resources::ArchiveConfig, storage::ScriptSettings},
@@ -58,6 +58,7 @@ impl Create {
         movie: Option<super::movie::Factory>,
         particle: Option<super::particle::Services>,
         model: Option<super::model::Services>,
+        window: Option<window::Services>,
     ) -> FfiResult<Session> {
         let mut setup = GameSetup::standard().map_err(Failure::runtime)?;
         let optional = |bytes: &Vec<u8>| (!bytes.is_empty()).then_some(());
@@ -120,18 +121,29 @@ impl Create {
             .load_startup_language_tables()
             .map_err(Failure::runtime)?;
         let game = setup.start_game(&self.entry).map_err(Failure::runtime)?;
-        Ok(Session { game, host, size })
+        Ok(Session {
+            game,
+            host,
+            window,
+            window_closed: false,
+            size,
+        })
     }
 }
 
 pub(super) struct Session {
     game: GameRuntime,
     host: Host,
+    window: Option<window::Services>,
+    window_closed: bool,
     pub(super) size: [u32; 2],
 }
 
 impl Session {
     pub(super) fn step(&mut self, time: FrameTime) -> FfiResult<u32> {
+        if self.window_closed {
+            return Ok(1);
+        }
         let outcome = self
             .game
             .advance(GameTime {
@@ -140,12 +152,20 @@ impl Session {
                 system_time_ms: time.system_time_ms,
             })
             .map_err(Failure::runtime)?;
-        Ok(match outcome {
+        match outcome {
             FrameOutcome::Running {
                 interface_language_refreshed,
-            } => u32::from(interface_language_refreshed) << 1,
-            FrameOutcome::Exited => 1,
-        })
+            } => {
+                if let Some(window) = &mut self.window {
+                    self.window_closed = self
+                        .game
+                        .process_window_requests(window)
+                        .map_err(Failure::runtime)?;
+                }
+                Ok(u32::from(self.window_closed) | (u32::from(interface_language_refreshed) << 1))
+            }
+            FrameOutcome::Exited => Ok(1),
+        }
     }
 
     pub(super) fn present(&mut self) -> FfiResult<()> {

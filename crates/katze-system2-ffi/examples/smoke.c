@@ -34,6 +34,7 @@ typedef struct Host {
     size_t model_opened, model_closed, model_options, model_body, model_mode;
     size_t model_pending_checks, model_presented;
     uint32_t model_until;
+    unsigned fullscreen_toggles, minimize_calls, close_confirmations;
 } Host;
 
 static Host *host_of(uint64_t context) {
@@ -88,6 +89,11 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
     } else if (name_is(request->name.bytes, "tone.ogg")) {
         assert(request->mode == KATZE_LOOSE_FIRST);
         name = "tone.ogg";
+    }
+    if (name_is(request->name.bytes, "window.kcs") ||
+        name_is(request->name.bytes, "window-exit.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = name_is(request->name.bytes, "window.kcs") ? "window.kcs" : "window-exit.kcs";
     }
     static const char *const model_files[] = {
         "actor.fes", "model.pfl", "actor.psz", "face.dif", "shared.inc", "body.dif",
@@ -429,6 +435,21 @@ static KatzeStatus render(uint64_t context, uint32_t purpose, const KatzeFrame *
     return KATZE_OK;
 }
 
+static KatzeStatus toggle_fullscreen(uint64_t context, uint32_t *fullscreen) {
+    Host *host = host_of(context);
+    *fullscreen = ++host->fullscreen_toggles & 1;
+    return KATZE_OK;
+}
+
+static KatzeStatus minimize(uint64_t context) {
+    ++host_of(context)->minimize_calls;
+    return KATZE_OK;
+}
+
+static uint32_t confirm_close(uint64_t context) {
+    return ++host_of(context)->close_confirmations == 2;
+}
+
 static void *step_on_host_thread(void *context) {
     Host *host = context;
     uint32_t flags = UINT32_MAX;
@@ -460,7 +481,7 @@ int main(int argc, char *argv[]) {
     must(get_api(KATZE_ABI_MAJOR, offsetof(KatzeApiV1, create_with_movie), &api));
     const KatzeApiV1 *extended;
     must(get_api(KATZE_ABI_MAJOR, sizeof(KatzeApiV1), &extended));
-    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 3 &&
+    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 4 &&
            api->struct_size >= sizeof(*api));
     const KatzeApiV1 *unsupported = api;
     assert(get_api(2, 0, &unsupported) == KATZE_E_VERSION && !unsupported);
@@ -611,7 +632,44 @@ int main(int argc, char *argv[]) {
     assert(model.model_pending_checks > 1 && model.model_presented > 1 && model.model_presented < 12);
     must(api->destroy(model.session));
     assert(model.model_closed == 1 && model.opened == model.closed);
+    Host window = { .root = argv[2] };
+    KatzeHostV1 window_services = services;
+    window_services.context = (uint64_t)(uintptr_t)&window;
+    KatzeCreateInfo window_create = create;
+    static const KatzeBytes window_entry = BYTES("window");
+    window_create.entry = window_entry;
+    window_create.host = &window_services;
+    const KatzeWindowHostV1 window_host = {
+        .struct_size = sizeof(window_host), .context = window_services.context,
+        .toggle_fullscreen = toggle_fullscreen, .minimize = minimize, .confirm_close = confirm_close,
+    };
+    extensions.model = NULL;
+    extensions.window = &window_host;
+    must(api->create_with_extensions(&window_create, &extensions, &window.session));
+    uint32_t flags;
+    KatzeFrameTime time = {1, 1, 17};
+    must(api->step(window.session, &time, &flags));
+    assert(flags == 0 && window.fullscreen_toggles == 1 && window.minimize_calls == 1);
+    assert(window.close_confirmations == 1);
+    time = (KatzeFrameTime){2, 1, 34};
+    must(api->step(window.session, &time, &flags));
+    assert(flags == KATZE_STEP_EXITED && window.close_confirmations == 2);
+    time = (KatzeFrameTime){3, 1, 51};
+    must(api->step(window.session, &time, &flags));
+    assert(flags == KATZE_STEP_EXITED && window.minimize_calls == 1);
+    must(api->destroy(window.session));
+    assert(window.opened == window.closed);
+
+    static const KatzeBytes exit_entry = BYTES("window-exit");
+    window_create.entry = exit_entry;
+    window.worker_known = 0;
+    must(api->create_with_extensions(&window_create, &extensions, &window.session));
+    time = (KatzeFrameTime){1, 1, 17};
+    must(api->step(window.session, &time, &flags));
+    assert(flags == KATZE_STEP_EXITED && window.close_confirmations == 2);
+    must(api->destroy(window.session));
+    assert(window.opened == window.closed);
     assert(!dlclose(library));
-    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM, particles, models and shutdown passed");
+    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM, particles, models, window requests and shutdown passed");
     return 0;
 }

@@ -7,6 +7,7 @@ mod particle;
 mod services;
 mod session;
 mod source;
+mod window;
 mod worker;
 
 use graphics::Render;
@@ -15,7 +16,13 @@ use movie::MovieHostV1;
 use particle::ParticleHostV1;
 use services::{Close, Host, Input, Open, ReadAt, Store};
 use session::Create;
-use std::{cell::RefCell, fmt::Display, mem::size_of, panic, ptr, slice};
+use std::{
+    cell::RefCell,
+    fmt::Display,
+    mem::{offset_of, size_of},
+    panic, ptr, slice,
+};
+use window::WindowHostV1;
 
 pub type Status = i32;
 pub type Handle = u64;
@@ -171,6 +178,7 @@ struct ExtensionsPrefix {
 pub struct ExtensionsV1 {
     prefix: ExtensionsPrefix,
     model: *const ModelHostV1,
+    window: *const WindowHostV1,
 }
 
 #[repr(C)]
@@ -208,7 +216,7 @@ pub struct ApiV1 {
 
 static API: ApiV1 = ApiV1 {
     abi_major: 1,
-    abi_minor: 3,
+    abi_minor: 4,
     struct_size: size_of::<ApiV1>() as u32,
     reserved: 0,
     copy_last_error,
@@ -285,6 +293,7 @@ unsafe extern "C" fn create_with_movie(
             particle: ptr::null(),
         },
         model: ptr::null(),
+        window: ptr::null(),
     };
     unsafe { create_with_extensions(info, &extensions, out) }
 }
@@ -300,7 +309,7 @@ unsafe extern "C" fn create_with_extensions(
         unsafe { out.write(0) };
         let info = unsafe { read_info(info)? };
         let host = Host::new(unsafe { read_info(info.host)? })?;
-        let (mut movie, mut particle, mut model) = (None, None, None);
+        let (mut movie, mut particle, mut model, mut window) = (None, None, None, None);
         if !extensions.is_null() {
             let prefix = unsafe { read_info(extensions.cast::<ExtensionsPrefix>())? };
             if prefix.reserved != 0 {
@@ -314,15 +323,22 @@ unsafe extern "C" fn create_with_extensions(
             if !prefix.particle.is_null() {
                 particle = Some(unsafe { particle::Services::read(prefix.particle)? });
             }
-            if prefix.struct_size as usize >= size_of::<ExtensionsV1>() {
-                let model_info = unsafe { extensions.read().model };
+            let size = prefix.struct_size as usize;
+            if size >= offset_of!(ExtensionsV1, window) {
+                let model_info = unsafe { ptr::addr_of!((*extensions).model).read() };
                 if !model_info.is_null() {
                     model = Some(unsafe { model::Services::read(model_info)? });
                 }
             }
+            if size >= size_of::<ExtensionsV1>() {
+                let window_info = unsafe { ptr::addr_of!((*extensions).window).read() };
+                if !window_info.is_null() {
+                    window = Some(unsafe { window::Services::read(window_info)? });
+                }
+            }
         }
         let setup = unsafe { Create::copy(info)? };
-        let handle = worker::start(move || setup.start(host, movie, particle, model))?;
+        let handle = worker::start(move || setup.start(host, movie, particle, model, window))?;
         unsafe { out.write(handle) };
         Ok(())
     })

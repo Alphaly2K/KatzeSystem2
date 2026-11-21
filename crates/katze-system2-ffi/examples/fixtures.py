@@ -121,3 +121,16 @@ wait 100
 (root / "face.dif").write_bytes(b"#include\nshared.inc\n#pattern\nsmile 1\n")
 (root / "shared.inc").write_bytes(b"#dif\nsmile 0\n")
 (root / "body.dif").write_bytes(b"#pattern\nbody 1\n")
+
+window = b"".join([
+    native(845),
+    native(846),
+    native(847),
+    native(65),
+    native(9, 1),
+    native(65),
+    native(846),
+    instruction(0x3B),
+])
+(root / "window.kcs").write_bytes(kcs(window, []))
+(root / "window-exit.kcs").write_bytes(kcs(native(9, 0) + instruction(0x3B), []))

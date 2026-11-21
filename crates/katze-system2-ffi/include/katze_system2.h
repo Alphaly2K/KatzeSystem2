@@ -312,12 +312,25 @@ typedef struct KatzeModelHostV1 {
     void (*close)(uint64_t context, uint64_t token);
 } KatzeModelHostV1;
 
+/* All callbacks are required. Toggle the current mode and write the effective
+ * fullscreen flag. confirm_close returns nonzero to accept a close request.
+ * An unconditional exit notification goes directly to KATZE_STEP_EXITED. */
+typedef struct KatzeWindowHostV1 {
+    uint32_t struct_size; /* sizeof(KatzeWindowHostV1) */
+    uint32_t reserved; /* Zero. */
+    uint64_t context;
+    KatzeStatus (*toggle_fullscreen)(uint64_t context, uint32_t *fullscreen);
+    KatzeStatus (*minimize)(uint64_t context);
+    uint32_t (*confirm_close)(uint64_t context);
+} KatzeWindowHostV1;
+
 typedef struct KatzeExtensionsV1 {
     uint32_t struct_size; /* sizeof(KatzeExtensionsV1) */
     uint32_t reserved; /* Zero. */
     const KatzeMovieHostV1 *movie;
     const KatzeParticleHostV1 *particle;
     const KatzeModelHostV1 *model; /* Fill only when abi_minor >= 3. */
+    const KatzeWindowHostV1 *window; /* Fill only when abi_minor >= 4. */
 } KatzeExtensionsV1;
 
 typedef struct KatzeSessionInfo {
