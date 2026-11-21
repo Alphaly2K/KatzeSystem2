@@ -30,6 +30,20 @@ pub struct ModelSource {
     pub body_config: Option<Vec<u8>>,
 }
 
+impl ModelSource {
+    /// Read the expression and body tables in that order, expanding their includes.
+    /// An absent table is returned as an empty buffer.
+    pub fn read_difference_tables(
+        &self,
+        resources: &mut dyn ResourceServices,
+    ) -> Result<[Vec<u8>; 2]> {
+        Ok([
+            super::difference::read(resources, self.expression_config.as_deref())?,
+            super::difference::read(resources, self.body_config.as_deref())?,
+        ])
+    }
+}
+
 impl<'a> ModelSelection<'a> {
     /// Parse a comma-separated selection. Empty or omitted body and motion selectors
     /// default to `1` and `0`. An empty profile has no selection.

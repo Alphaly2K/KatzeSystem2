@@ -1,6 +1,7 @@
 //! Character model playback delegated to the host.
 
 mod config;
+mod difference;
 mod selection;
 pub use config::{ModelBody, ModelConfig, ModelMotion};
 pub use selection::{ModelSelection, ModelSource};

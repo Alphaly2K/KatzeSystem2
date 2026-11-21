@@ -93,3 +93,31 @@ particle = b"".join([
 ])
 (root / "particle.kcs").write_bytes(kcs(particle, [(64, b"effect"), (80, b"fx.eff")]))
 (root / "fx.eff").write_bytes(b"synthetic host effect")
+
+model = b"".join([
+    native(66, 34, 0, 64),
+    instruction(0x26, 0),
+    native(447, 4, 64),
+    native(448, 4),
+    instruction(0x3B),
+])
+(root / "model.kcs").write_bytes(kcs(model, [(64, b"actor")]))
+(root / "actor.fes").write_bytes(b"""#DEFINE
+M2PLANE actor
+#OBJECT PRI DISP POS
+actor 5 1 20,40
+#START
+actor load model,1,0,5
+wait 1
+actor load model,1,0,6,,9
+actor m2enable_eff 0
+actor m2body 1,,3
+m2_waiteff actor
+actor disp 0
+wait 100
+""")
+(root / "model.pfl").write_bytes(b"#charaname\n1\tactor\tactor.psz\n#motname\n1\t0\tstand\tface.dif\tbody.dif")
+(root / "actor.psz").write_bytes(b"PSZ\0synthetic bytes")
+(root / "face.dif").write_bytes(b"#include\nshared.inc\n#pattern\nsmile 1\n")
+(root / "shared.inc").write_bytes(b"#dif\nsmile 0\n")
+(root / "body.dif").write_bytes(b"#pattern\nbody 1\n")

@@ -189,6 +189,8 @@ typedef struct KatzeMovieInput {
                            size_t capacity, size_t *out_read);
 } KatzeMovieInput;
 
+typedef KatzeMovieInput KatzeSourceReader;
+
 typedef struct KatzeMovieMetadata {
     uint32_t width;
     uint32_t height;
@@ -271,11 +273,51 @@ typedef struct KatzeParticleHostV1 {
     void (*close)(uint64_t context, uint64_t token);
 } KatzeParticleHostV1;
 
+typedef struct KatzeModelInput {
+    KatzeSourceReader psz; /* Packed character body. */
+    KatzeBytes initial_motion;
+    KatzeBytes expression_table; /* Includes already expanded. */
+    KatzeBytes body_table;
+    KatzeBytes options; /* Original comma-separated option bytes. */
+} KatzeModelInput;
+
+typedef struct KatzeModelOutput {
+    uint32_t size[2];
+    int32_t origin[2]; /* Top-left relative to the model anchor, in logical pixels. */
+    KatzeBytes bgra; /* Tightly packed top-down BGRA8 with straight alpha. */
+} KatzeModelOutput;
+
+/* open, frame and close are required. Each successful open transfers a token
+ * (zero is allowed). The PSZ reader may be copied and used on the session
+ * thread during model callbacks until close returns. Other input bytes are
+ * borrowed during open. The frame buffer must live until the next callback
+ * for this model. Return ABSENT from open for an unsupported model, from frame
+ * to hide the frame, from set_options to reopen with the new selection, from
+ * set_tone to let the runtime apply tone to neutral frames, and from
+ * effects_active when no effect is pending. A NULL optional callback uses the
+ * corresponding default behavior. Present set_body_options and
+ * set_effects_mode callbacks must return OK after applying their input. */
+typedef struct KatzeModelHostV1 {
+    uint32_t struct_size; /* sizeof(KatzeModelHostV1) */
+    uint32_t reserved; /* Zero. */
+    uint64_t context;
+    KatzeStatus (*open)(uint64_t context, const KatzeModelInput *, uint64_t *out_token);
+    KatzeStatus (*set_options)(uint64_t context, uint64_t token, KatzeBytes options);
+    KatzeStatus (*set_body_options)(uint64_t context, uint64_t token, KatzeBytes options);
+    KatzeStatus (*set_effects_mode)(uint64_t context, uint64_t token, uint32_t mode);
+    KatzeStatus (*set_tone)(uint64_t context, uint64_t token, const uint32_t rgb_percent[3]);
+    KatzeStatus (*effects_active)(uint64_t context, uint64_t token, uint32_t system_time_ms);
+    KatzeStatus (*frame)(uint64_t context, uint64_t token, uint32_t system_time_ms,
+                         KatzeModelOutput *out);
+    void (*close)(uint64_t context, uint64_t token);
+} KatzeModelHostV1;
+
 typedef struct KatzeExtensionsV1 {
     uint32_t struct_size; /* sizeof(KatzeExtensionsV1) */
     uint32_t reserved; /* Zero. */
     const KatzeMovieHostV1 *movie;
     const KatzeParticleHostV1 *particle;
+    const KatzeModelHostV1 *model; /* Fill only when abi_minor >= 3. */
 } KatzeExtensionsV1;
 
 typedef struct KatzeSessionInfo {

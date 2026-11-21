@@ -1,13 +1,16 @@
 //! Native C ABI for KatzeSystem2. See `include/katze_system2.h` for the contract.
 
 mod graphics;
+mod model;
 mod movie;
 mod particle;
 mod services;
 mod session;
+mod source;
 mod worker;
 
 use graphics::Render;
+use model::ModelHostV1;
 use movie::MovieHostV1;
 use particle::ParticleHostV1;
 use services::{Close, Host, Input, Open, ReadAt, Store};
@@ -156,11 +159,18 @@ pub struct CreateInfo {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct ExtensionsV1 {
+struct ExtensionsPrefix {
     struct_size: u32,
     reserved: u32,
     movie: *const MovieHostV1,
     particle: *const ParticleHostV1,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ExtensionsV1 {
+    prefix: ExtensionsPrefix,
+    model: *const ModelHostV1,
 }
 
 #[repr(C)]
@@ -198,7 +208,7 @@ pub struct ApiV1 {
 
 static API: ApiV1 = ApiV1 {
     abi_major: 1,
-    abi_minor: 2,
+    abi_minor: 3,
     struct_size: size_of::<ApiV1>() as u32,
     reserved: 0,
     copy_last_error,
@@ -268,10 +278,13 @@ unsafe extern "C" fn create_with_movie(
     out: *mut Handle,
 ) -> Status {
     let extensions = ExtensionsV1 {
-        struct_size: size_of::<ExtensionsV1>() as u32,
-        reserved: 0,
-        movie,
-        particle: ptr::null(),
+        prefix: ExtensionsPrefix {
+            struct_size: size_of::<ExtensionsV1>() as u32,
+            reserved: 0,
+            movie,
+            particle: ptr::null(),
+        },
+        model: ptr::null(),
     };
     unsafe { create_with_extensions(info, &extensions, out) }
 }
@@ -287,23 +300,29 @@ unsafe extern "C" fn create_with_extensions(
         unsafe { out.write(0) };
         let info = unsafe { read_info(info)? };
         let host = Host::new(unsafe { read_info(info.host)? })?;
-        let (mut movie, mut particle) = (None, None);
+        let (mut movie, mut particle, mut model) = (None, None, None);
         if !extensions.is_null() {
-            let extensions = unsafe { read_info(extensions)? };
-            if extensions.reserved != 0 {
+            let prefix = unsafe { read_info(extensions.cast::<ExtensionsPrefix>())? };
+            if prefix.reserved != 0 {
                 return Err(Failure::invalid(
                     "Extension table reserved field must be zero",
                 ));
             }
-            if !extensions.movie.is_null() {
-                movie = Some(unsafe { movie::Factory::read(extensions.movie)? });
+            if !prefix.movie.is_null() {
+                movie = Some(unsafe { movie::Factory::read(prefix.movie)? });
             }
-            if !extensions.particle.is_null() {
-                particle = Some(unsafe { particle::Services::read(extensions.particle)? });
+            if !prefix.particle.is_null() {
+                particle = Some(unsafe { particle::Services::read(prefix.particle)? });
+            }
+            if prefix.struct_size as usize >= size_of::<ExtensionsV1>() {
+                let model_info = unsafe { extensions.read().model };
+                if !model_info.is_null() {
+                    model = Some(unsafe { model::Services::read(model_info)? });
+                }
             }
         }
         let setup = unsafe { Create::copy(info)? };
-        let handle = worker::start(move || setup.start(host, movie, particle))?;
+        let handle = worker::start(move || setup.start(host, movie, particle, model))?;
         unsafe { out.write(handle) };
         Ok(())
     })

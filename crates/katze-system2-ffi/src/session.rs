@@ -57,6 +57,7 @@ impl Create {
         host: Host,
         movie: Option<super::movie::Factory>,
         particle: Option<super::particle::Services>,
+        model: Option<super::model::Services>,
     ) -> FfiResult<Session> {
         let mut setup = GameSetup::standard().map_err(Failure::runtime)?;
         let optional = |bytes: &Vec<u8>| (!bytes.is_empty()).then_some(());
@@ -105,6 +106,9 @@ impl Create {
         }
         if let Some(particle) = particle {
             setup.set_effect_services(particle);
+        }
+        if let Some(model) = model {
+            setup.set_model_services(model);
         }
         let mut fonts = Fonts::new();
         fonts.set_resource_loader(move |name| host.open_font(name));

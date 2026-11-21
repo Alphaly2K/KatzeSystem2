@@ -30,6 +30,10 @@ typedef struct Host {
     float movie_pcm[1600];
     size_t particle_opened, particle_closed, particle_started, particle_ticks, particle_stopped;
     size_t particle_presented;
+    KatzeSourceReader model_source;
+    size_t model_opened, model_closed, model_options, model_body, model_mode;
+    size_t model_pending_checks, model_presented;
+    uint32_t model_until;
 } Host;
 
 static Host *host_of(uint64_t context) {
@@ -84,6 +88,19 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
     } else if (name_is(request->name.bytes, "tone.ogg")) {
         assert(request->mode == KATZE_LOOSE_FIRST);
         name = "tone.ogg";
+    }
+    static const char *const model_files[] = {
+        "actor.fes", "model.pfl", "actor.psz", "face.dif", "shared.inc", "body.dif",
+    };
+    if (name_is(request->name.bytes, "model.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "model.kcs";
+    }
+    for (size_t i = 0; !name && i < sizeof(model_files) / sizeof(*model_files); ++i) {
+        if (name_is(request->name.bytes, model_files[i])) {
+            assert(request->mode == KATZE_LOOSE_FIRST);
+            name = model_files[i];
+        }
     }
     if (!name) return KATZE_ABSENT;
     char path[1024];
@@ -268,6 +285,74 @@ static void close_particle(uint64_t context, uint64_t token) {
     ++host_of(context)->particle_closed;
 }
 
+static const uint8_t model_bgra[] = { 1, 2, 3, 255 };
+
+static KatzeStatus open_model(uint64_t context, const KatzeModelInput *input, uint64_t *token) {
+    Host *host = host_of(context);
+    uint8_t signature[4];
+    size_t read = 0;
+    assert(input->psz.len == sizeof("PSZ\0synthetic bytes") - 1);
+    must(input->psz.read_at(input->psz.source, 0, signature, sizeof(signature), &read));
+    assert(read == sizeof(signature) && !memcmp(signature, "PSZ\0", sizeof(signature)));
+    assert(name_is(input->initial_motion, "stand") && name_is(input->options, "5"));
+    assert(name_is(input->expression_table, "#dif\nsmile 0\n#pattern\nsmile 1\n"));
+    assert(name_is(input->body_table, "#pattern\nbody 1\n"));
+    host->model_source = input->psz;
+    ++host->model_opened;
+    *token = 17;
+    return KATZE_OK;
+}
+
+static KatzeStatus set_model_options(uint64_t context, uint64_t token, KatzeBytes options) {
+    Host *host = host_of(context);
+    assert(token == 17 && name_is(options, "6,,9"));
+    ++host->model_options;
+    return KATZE_OK;
+}
+
+static KatzeStatus set_model_body(uint64_t context, uint64_t token, KatzeBytes options) {
+    Host *host = host_of(context);
+    assert(token == 17 && name_is(options, "1,,3"));
+    ++host->model_body;
+    return KATZE_OK;
+}
+
+static KatzeStatus set_model_mode(uint64_t context, uint64_t token, uint32_t mode) {
+    Host *host = host_of(context);
+    assert(token == 17 && mode == 0);
+    ++host->model_mode;
+    return KATZE_OK;
+}
+
+static KatzeStatus model_effect_active(uint64_t context, uint64_t token, uint32_t time) {
+    Host *host = host_of(context);
+    assert(token == 17);
+    if (!host->model_body) return KATZE_ABSENT;
+    if (!host->model_until) host->model_until = time + 60;
+    if (time >= host->model_until) return KATZE_ABSENT;
+    ++host->model_pending_checks;
+    return KATZE_OK;
+}
+
+static KatzeStatus model_frame(uint64_t context, uint64_t token, uint32_t time,
+                               KatzeModelOutput *out) {
+    host_of(context);
+    assert(token == 17 && time > 0);
+    *out = (KatzeModelOutput){ {1, 1}, {-1, -1}, { model_bgra, sizeof(model_bgra) } };
+    return KATZE_OK;
+}
+
+static void close_model(uint64_t context, uint64_t token) {
+    Host *host = host_of(context);
+    assert(token == 17);
+    KatzeSourceReader *source = &host->model_source;
+    uint8_t byte;
+    size_t read = 0;
+    must(source->read_at(source->source, source->len - 1, &byte, 1, &read));
+    assert(read == 1 && byte == 's');
+    ++host->model_closed;
+}
+
 /* Paint the solid triangles in the fixture and satisfy script readback. */
 static float edge(const KatzeVertex *a, const KatzeVertex *b, float x, float y) {
     return (b->position[0] - a->position[0]) * (y - a->position[1])
@@ -298,6 +383,18 @@ static KatzeStatus render(uint64_t context, uint32_t purpose, const KatzeFrame *
             assert(triangle->blend_mode == KATZE_BLEND_ADDITIVE);
             assert(triangle->vertices[0].argb == 0xff205060);
             ++host->particle_presented;
+        }
+        return KATZE_OK;
+    }
+    if (host->model_opened) {
+        assert(purpose == KATZE_RENDER_PRESENT && !output && !size);
+        if (frame->texture_count) {
+            assert(frame->texture_count == 1 && frame->triangle_count == 2);
+            const KatzeTexture *texture = &frame->textures[0];
+            assert(texture->width == 1 && texture->height == 1);
+            assert(texture->bgra.len == sizeof(model_bgra));
+            assert(!memcmp(texture->bgra.data, model_bgra, sizeof(model_bgra)));
+            ++host->model_presented;
         }
         return KATZE_OK;
     }
@@ -363,7 +460,7 @@ int main(int argc, char *argv[]) {
     must(get_api(KATZE_ABI_MAJOR, offsetof(KatzeApiV1, create_with_movie), &api));
     const KatzeApiV1 *extended;
     must(get_api(KATZE_ABI_MAJOR, sizeof(KatzeApiV1), &extended));
-    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 2 &&
+    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 3 &&
            api->struct_size >= sizeof(*api));
     const KatzeApiV1 *unsupported = api;
     assert(get_api(2, 0, &unsupported) == KATZE_E_VERSION && !unsupported);
@@ -385,7 +482,10 @@ int main(int argc, char *argv[]) {
                              "</int00><int01><name>tag</name><ext>tag</ext></int01>"
                              "<int02><name>movie</name><ext>movie</ext></int02>"
                              "<int03><name>ptclpi</name><ext>eff</ext></int03>"
-                             "<int04><name>image</name><ext>hg3</ext></int04></INT></document>"),
+                             "<int04><name>image</name><ext>hg3</ext></int04>"
+                             "<int05><name>fes</name><ext>fes</ext></int05>"
+                             "<int06><name>m2config</name></int06>"
+                             "<int07><name>m2psb</name></int07></INT></document>"),
     };
     KatzeCreateInfo short_create = create;
     short_create.struct_size = sizeof(uint32_t);
@@ -478,7 +578,40 @@ int main(int argc, char *argv[]) {
     must(api->destroy(effect.session));
     assert(effect.particle_opened == 1 && effect.particle_closed == 1);
     assert(effect.opened == 2 && effect.closed == effect.opened);
+    Host model = { .root = argv[2] };
+    KatzeHostV1 model_services = services;
+    model_services.context = (uint64_t)(uintptr_t)&model;
+    KatzeCreateInfo model_create = create;
+    static const KatzeBytes model_entry = BYTES("model");
+    model_create.entry = model_entry;
+    model_create.host = &model_services;
+    const KatzeModelHostV1 model_host = {
+        .struct_size = sizeof(model_host), .context = model_services.context,
+        .open = open_model, .set_options = set_model_options, .set_body_options = set_model_body,
+        .set_effects_mode = set_model_mode, .effects_active = model_effect_active,
+        .frame = model_frame, .close = close_model,
+    };
+    extensions.particle = NULL;
+    extensions.model = &model_host;
+    must(api->create_with_extensions(&model_create, &extensions, &model.session));
+    for (uint32_t tick = 1; tick <= 12; ++tick) {
+        KatzeFrameTime time = { tick, 1, 17 * tick };
+        const size_t presented = model.model_presented;
+        uint32_t flags;
+        must(api->step(model.session, &time, &flags));
+        assert(!(flags & KATZE_STEP_EXITED));
+        must(api->present(model.session));
+        if (model.model_until && time.system_time_ms < model.model_until)
+            assert(model.model_presented == presented + 1);
+        if (model.model_until && time.system_time_ms > model.model_until + 17)
+            assert(model.model_presented == presented);
+    }
+    assert(model.model_opened == 1 && model.model_options == 1);
+    assert(model.model_mode == 1 && model.model_body == 1);
+    assert(model.model_pending_checks > 1 && model.model_presented > 1 && model.model_presented < 12);
+    must(api->destroy(model.session));
+    assert(model.model_closed == 1 && model.opened == model.closed);
     assert(!dlclose(library));
-    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM, particles and shutdown passed");
+    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM, particles, models and shutdown passed");
     return 0;
 }

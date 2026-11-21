@@ -1,4 +1,4 @@
-use super::{Bytes, Failure, FfiResult, OK, Status, boundary, check_span, ptr, read_info, view};
+use super::{Bytes, Failure, FfiResult, OK, Status, read_info, source::SourceReader, view};
 use katze_system2::{
     Error, Result,
     host::{
@@ -9,14 +9,6 @@ use katze_system2::{
         storage::SharedSource,
     },
 };
-use std::ffi::c_void;
-
-#[repr(C)]
-pub struct MovieInput {
-    len: u64,
-    source: *const c_void,
-    read_at: unsafe extern "C" fn(*const c_void, u64, *mut u8, usize, *mut usize) -> Status,
-}
 
 #[repr(C)]
 #[derive(Default)]
@@ -40,7 +32,7 @@ pub struct Output {
     ended: u32,
 }
 
-pub type Open = unsafe extern "C" fn(u64, *const MovieInput, *mut u64, *mut Metadata) -> Status;
+pub type Open = unsafe extern "C" fn(u64, *const SourceReader, *mut u64, *mut Metadata) -> Status;
 pub type Advance = unsafe extern "C" fn(u64, u64, f64, *mut Output) -> Status;
 pub type Rewind = unsafe extern "C" fn(u64, u64) -> Status;
 pub type Close = unsafe extern "C" fn(u64, u64);
@@ -98,56 +90,10 @@ fn check_status(status: Status, operation: &str) -> Result<()> {
     }
 }
 
-unsafe extern "C" fn read_input(
-    source: *const c_void,
-    offset: u64,
-    out: *mut u8,
-    capacity: usize,
-    out_read: *mut usize,
-) -> Status {
-    boundary(|| {
-        let source = source.cast::<SharedSource>();
-        check_span(source, 1)?;
-        check_span(out_read, 1)?;
-        check_span(out, capacity)?;
-        unsafe { out_read.write(0) };
-        if capacity == 0 {
-            return Ok(());
-        }
-        let source = unsafe { &*source };
-        let available = source
-            .len()
-            .map_err(Failure::runtime)?
-            .saturating_sub(offset);
-        let length = capacity
-            .min(1 << 20)
-            .min(available.try_into().unwrap_or(usize::MAX));
-        if length == 0 {
-            return Ok(());
-        }
-        let mut buffer = vec![0; length];
-        let read = source
-            .read_at(offset, &mut buffer)
-            .map_err(Failure::runtime)?;
-        if read > buffer.len() {
-            return Err(Failure::runtime("Movie source returned too many bytes"));
-        }
-        unsafe {
-            ptr::copy_nonoverlapping(buffer.as_ptr(), out, read);
-            out_read.write(read);
-        }
-        Ok(())
-    })
-}
-
 impl MovieDecoderFactory for Factory {
     fn open(&self, source: SharedSource) -> Result<Box<dyn MovieDecoder>> {
         let source = Box::new(source);
-        let input = MovieInput {
-            len: source.len()?,
-            source: ptr::from_ref(source.as_ref()).cast(),
-            read_at: read_input,
-        };
+        let input = SourceReader::new(&source)?;
         let mut data = Metadata::default();
         let mut token = 0;
         check_status(

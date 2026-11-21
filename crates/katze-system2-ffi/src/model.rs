@@ -1,0 +1,225 @@
+use super::{ABSENT, Bytes, Failure, FfiResult, OK, Status, read_info, source::SourceReader, view};
+use katze_system2::{
+    Error, Result,
+    host::{
+        graphics::Surface,
+        model::{ModelFrame, ModelPlayer, ModelSelection, ModelServices},
+        resources::ResourceServices,
+        storage::SharedSource,
+    },
+};
+use std::sync::Arc;
+
+#[repr(C)]
+pub struct Input {
+    psz: SourceReader,
+    initial_motion: Bytes,
+    expression_table: Bytes,
+    body_table: Bytes,
+    options: Bytes,
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct Output {
+    size: [u32; 2],
+    origin: [i32; 2],
+    bgra: Bytes,
+}
+
+pub type Open = unsafe extern "C" fn(u64, *const Input, *mut u64) -> Status;
+pub type SetOptions = unsafe extern "C" fn(u64, u64, Bytes) -> Status;
+pub type SetMode = unsafe extern "C" fn(u64, u64, u32) -> Status;
+pub type SetTone = unsafe extern "C" fn(u64, u64, *const u32) -> Status;
+pub type Frame = unsafe extern "C" fn(u64, u64, u32, *mut Output) -> Status;
+pub type Close = unsafe extern "C" fn(u64, u64);
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ModelHostV1 {
+    struct_size: u32,
+    reserved: u32,
+    context: u64,
+    open: Option<Open>,
+    set_options: Option<SetOptions>,
+    set_body_options: Option<SetOptions>,
+    set_effects_mode: Option<SetMode>,
+    set_tone: Option<SetTone>,
+    effects_active: Option<SetMode>,
+    frame: Option<Frame>,
+    close: Option<Close>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Services {
+    callbacks: ModelHostV1,
+    open: Open,
+    frame: Frame,
+    close: Close,
+}
+
+impl Services {
+    pub(super) unsafe fn read(info: *const ModelHostV1) -> FfiResult<Self> {
+        let callbacks = unsafe { read_info(info)? };
+        if callbacks.reserved != 0 {
+            return Err(Failure::invalid("Model host reserved field must be zero"));
+        }
+        let (Some(open), Some(frame), Some(close)) =
+            (callbacks.open, callbacks.frame, callbacks.close)
+        else {
+            return Err(Failure::invalid(
+                "Model host open, frame and close callbacks are required",
+            ));
+        };
+        Ok(Self {
+            callbacks,
+            open,
+            frame,
+            close,
+        })
+    }
+}
+
+impl ModelServices for Services {
+    fn open_with_resources(
+        &mut self,
+        spec: &[u8],
+        resources: &mut dyn ResourceServices,
+    ) -> Result<Option<Box<dyn ModelPlayer>>> {
+        let Some(selection) = ModelSelection::parse(spec) else {
+            return Ok(None);
+        };
+        let Some(source) = selection.open(resources)? else {
+            return Ok(None);
+        };
+        let [expression, body] = source.read_difference_tables(resources)?;
+        let psz = Box::new(source.psz);
+        let input = Input {
+            psz: SourceReader::new(&psz)?,
+            initial_motion: Bytes::of(source.initial_motion.as_deref().unwrap_or_default()),
+            expression_table: Bytes::of(&expression),
+            body_table: Bytes::of(&body),
+            options: Bytes::of(selection.options),
+        };
+        let mut token = 0;
+        let status = unsafe { (self.open)(self.callbacks.context, &input, &mut token) };
+        if !available(status, "open")? {
+            return Ok(None);
+        }
+        Ok(Some(Box::new(Player {
+            services: *self,
+            token,
+            _psz: psz,
+        })))
+    }
+}
+
+struct Player {
+    services: Services,
+    token: u64,
+    _psz: Box<SharedSource>,
+}
+
+impl ModelPlayer for Player {
+    fn set_options(&mut self, options: &[u8]) -> Result<bool> {
+        let callbacks = self.services.callbacks;
+        let Some(set_options) = callbacks.set_options else {
+            return Ok(false);
+        };
+        available(
+            unsafe { set_options(callbacks.context, self.token, Bytes::of(options)) },
+            "set options",
+        )
+    }
+
+    fn set_body_options(&mut self, options: &[u8]) -> Result<()> {
+        let callbacks = self.services.callbacks;
+        if let Some(set_body_options) = callbacks.set_body_options {
+            let status =
+                unsafe { set_body_options(callbacks.context, self.token, Bytes::of(options)) };
+            require_ok(status, "set body options")?;
+        }
+        Ok(())
+    }
+
+    fn set_effects_mode(&mut self, mode: u32) -> Result<()> {
+        let callbacks = self.services.callbacks;
+        if let Some(set_effects_mode) = callbacks.set_effects_mode {
+            let status = unsafe { set_effects_mode(callbacks.context, self.token, mode) };
+            require_ok(status, "set effects mode")?;
+        }
+        Ok(())
+    }
+
+    fn set_tone(&mut self, rgb: [u32; 3]) -> Result<bool> {
+        let callbacks = self.services.callbacks;
+        let Some(set_tone) = callbacks.set_tone else {
+            return Ok(false);
+        };
+        available(
+            unsafe { set_tone(callbacks.context, self.token, rgb.as_ptr()) },
+            "set tone",
+        )
+    }
+
+    fn effects_active(&mut self, time: u32) -> Result<bool> {
+        let callbacks = self.services.callbacks;
+        let Some(effects_active) = callbacks.effects_active else {
+            return Ok(false);
+        };
+        available(
+            unsafe { effects_active(callbacks.context, self.token, time) },
+            "check effects",
+        )
+    }
+
+    fn frame(&mut self, time: u32) -> Result<Option<ModelFrame>> {
+        let mut output = Output::default();
+        let status = unsafe {
+            (self.services.frame)(
+                self.services.callbacks.context,
+                self.token,
+                time,
+                &mut output,
+            )
+        };
+        if !available(status, "frame")? {
+            return Ok(None);
+        }
+        let [width, height] = output.size.map(|value| value as usize);
+        let length = width.checked_mul(height).and_then(|n| n.checked_mul(4));
+        if length != Some(output.bgra.len) || !(1..=256 * 1024 * 1024).contains(&output.bgra.len) {
+            return Err(Error::new(0, "Invalid host model frame size"));
+        }
+        let pixels = unsafe { view(output.bgra.data, output.bgra.len) }
+            .map_err(|_| Error::new(0, "Invalid host model BGRA buffer"))?;
+        Ok(Some(ModelFrame {
+            pixels: Arc::new(Surface::from_bgra(output.size, pixels.to_vec())?),
+            origin: output.origin,
+        }))
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        unsafe { (self.services.close)(self.services.callbacks.context, self.token) };
+    }
+}
+
+fn available(status: Status, operation: &str) -> Result<bool> {
+    if status == ABSENT {
+        return Ok(false);
+    }
+    require_ok(status, operation)?;
+    Ok(true)
+}
+
+fn require_ok(status: Status, operation: &str) -> Result<()> {
+    if status != OK {
+        return Err(Error::new(
+            0,
+            format!("Host model {operation} returned {status}"),
+        ));
+    }
+    Ok(())
+}
