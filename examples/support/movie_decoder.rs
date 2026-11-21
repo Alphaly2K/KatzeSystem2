@@ -14,6 +14,31 @@ use std::{
     thread::{self, JoinHandle},
 };
 
+pub(super) struct Auto;
+
+impl MovieDecoderFactory for Auto {
+    fn open(&self, source: SharedSource) -> Result<Box<dyn MovieDecoder>> {
+        let mut header = [0; 4];
+        if source.len()? >= header.len() as u64 {
+            source.read_exact_at(0, &mut header)?;
+            if header == [0x1a, 0x45, 0xdf, 0xa3] {
+                return Ffmpeg.open(source);
+            }
+        }
+        #[cfg(feature = "builtin-mpeg")]
+        {
+            katze_system2::movie::MpegDecoderFactory.open(source)
+        }
+        #[cfg(not(feature = "builtin-mpeg"))]
+        {
+            Err(Error::new(
+                0,
+                "Enable builtin-mpeg or set KATZE_FFMPEG_MOVIES=1 for this movie",
+            ))
+        }
+    }
+}
+
 pub(super) struct Ffmpeg;
 
 impl MovieDecoderFactory for Ffmpeg {
