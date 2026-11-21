@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#define KATZE_ABI_MAJOR 1u
+#define KATZE_ABI_VERSION 0u
 #define KATZE_NO_TEXTURE UINT32_MAX
 
 typedef int32_t KatzeStatus;
@@ -154,8 +154,8 @@ enum { KATZE_RENDER_PRESENT = 1, KATZE_RENDER_READBACK = 2 };
 typedef KatzeStatus (*KatzeRender)(uint64_t context, uint32_t purpose, const KatzeFrame *,
                                   uint8_t *out_bgra, size_t out_len);
 
-typedef struct KatzeHostV1 {
-    uint32_t struct_size; /* sizeof(KatzeHostV1) */
+typedef struct KatzeHost {
+    uint32_t struct_size; /* sizeof(KatzeHost) */
     uint32_t reserved; /* Zero. */
     uint64_t context; /* Opaque host token. */
     KatzeOpen open;
@@ -164,23 +164,7 @@ typedef struct KatzeHostV1 {
     KatzeStore store; /* Optional persistence. */
     KatzeInput input; /* Optional. Defaults to a focused device with no input. */
     KatzeRender render; /* Optional for sessions that skip presentation and readback. */
-} KatzeHostV1;
-
-typedef struct KatzeCreateInfo {
-    uint32_t struct_size; /* sizeof(KatzeCreateInfo) */
-    uint32_t reserved; /* Zero. */
-    const KatzeHostV1 *host;
-    KatzeBytes startup_xml; /* UTF-8. Includes resource categories and logical size. */
-    KatzeBytes entry; /* CP932 script name before category resolution. */
-    KatzeBytes game_defaults_xml;
-    KatzeBytes user_settings_xml;
-    KatzeBytes sound_definition_xml;
-    KatzeBytes sound_user_settings_xml;
-    KatzeBytes script_encoding; /* Encoding label. Empty selects CP932. */
-    const KatzeBytes *fonts; /* Font files, in preference order. */
-    size_t font_count;
-    KatzeBytes script_settings; /* Optional snapshot from KATZE_CONFIG_SCRIPT. */
-} KatzeCreateInfo;
+} KatzeHost;
 
 typedef struct KatzeMovieInput {
     uint64_t len;
@@ -215,8 +199,8 @@ typedef struct KatzeMovieOutput {
  * open transfers one decoder token, released by exactly one close. A zero
  * token is valid. Leave video or PCM length zero when no new data is ready.
  * Output buffers must remain valid until the next callback for that decoder. */
-typedef struct KatzeMovieHostV1 {
-    uint32_t struct_size; /* sizeof(KatzeMovieHostV1) */
+typedef struct KatzeMovieHost {
+    uint32_t struct_size; /* sizeof(KatzeMovieHost) */
     uint32_t reserved; /* Zero. */
     uint64_t context;
     KatzeStatus (*open)(uint64_t context, const KatzeMovieInput *, uint64_t *out_token,
@@ -225,7 +209,7 @@ typedef struct KatzeMovieHostV1 {
                            KatzeMovieOutput *out);
     KatzeStatus (*rewind)(uint64_t context, uint64_t token);
     void (*close)(uint64_t context, uint64_t token);
-} KatzeMovieHostV1;
+} KatzeMovieHost;
 
 typedef struct KatzeParticleContext {
     const uint32_t *parameters; /* 32 raw script values. */
@@ -261,8 +245,8 @@ enum { KATZE_PARTICLE_START = 1, KATZE_PARTICLE_ADVANCE = 2 };
  * Update may change array elements and the scalar output fields. The three
  * arrays have quad_count elements each. Their addresses, counts and random
  * callbacks are valid only during the callback on the owning session thread. */
-typedef struct KatzeParticleHostV1 {
-    uint32_t struct_size; /* sizeof(KatzeParticleHostV1) */
+typedef struct KatzeParticleHost {
+    uint32_t struct_size; /* sizeof(KatzeParticleHost) */
     uint32_t reserved; /* Zero. */
     uint64_t context;
     KatzeStatus (*open)(uint64_t context, uint32_t task_id, KatzeBytes name,
@@ -271,7 +255,7 @@ typedef struct KatzeParticleHostV1 {
                            const KatzeParticleContext *, KatzeParticleFrame *);
     void (*stop)(uint64_t context, uint64_t token);
     void (*close)(uint64_t context, uint64_t token);
-} KatzeParticleHostV1;
+} KatzeParticleHost;
 
 typedef struct KatzeModelInput {
     KatzeSourceReader psz; /* Packed character body. */
@@ -297,8 +281,8 @@ typedef struct KatzeModelOutput {
  * effects_active when no effect is pending. A NULL optional callback uses the
  * corresponding default behavior. Present set_body_options and
  * set_effects_mode callbacks must return OK after applying their input. */
-typedef struct KatzeModelHostV1 {
-    uint32_t struct_size; /* sizeof(KatzeModelHostV1) */
+typedef struct KatzeModelHost {
+    uint32_t struct_size; /* sizeof(KatzeModelHost) */
     uint32_t reserved; /* Zero. */
     uint64_t context;
     KatzeStatus (*open)(uint64_t context, const KatzeModelInput *, uint64_t *out_token);
@@ -310,19 +294,23 @@ typedef struct KatzeModelHostV1 {
     KatzeStatus (*frame)(uint64_t context, uint64_t token, uint32_t system_time_ms,
                          KatzeModelOutput *out);
     void (*close)(uint64_t context, uint64_t token);
-} KatzeModelHostV1;
+    /* Default difference keys for the current selection, in the
+     * script encoding without NUL. Return ABSENT for an empty default.
+     * Keep the output bytes valid until the next model callback. */
+    KatzeStatus (*default_body_options)(uint64_t context, uint64_t token, KatzeBytes *out);
+} KatzeModelHost;
 
 /* All callbacks are required. Toggle the current mode and write the effective
  * fullscreen flag. confirm_close returns nonzero to accept a close request.
  * An unconditional exit notification goes directly to KATZE_STEP_EXITED. */
-typedef struct KatzeWindowHostV1 {
-    uint32_t struct_size; /* sizeof(KatzeWindowHostV1) */
+typedef struct KatzeWindowHost {
+    uint32_t struct_size; /* sizeof(KatzeWindowHost) */
     uint32_t reserved; /* Zero. */
     uint64_t context;
     KatzeStatus (*toggle_fullscreen)(uint64_t context, uint32_t *fullscreen);
     KatzeStatus (*minimize)(uint64_t context);
     uint32_t (*confirm_close)(uint64_t context);
-} KatzeWindowHostV1;
+} KatzeWindowHost;
 
 typedef struct KatzeLocalDateTime {
     uint16_t year, month, weekday, day, hour, minute, second;
@@ -335,8 +323,8 @@ enum { KATZE_CLIPBOARD_SCRIPT = 1, KATZE_CLIPBOARD_UTF16 = 2 };
  * original bytes. The message has no UTF-16 terminator in its length.
  * OK and ABSENT both complete open and message_box. Negative statuses report
  * integration errors. The callback data can be copied before returning. */
-typedef struct KatzeSystemHostV1 {
-    uint32_t struct_size; /* sizeof(KatzeSystemHostV1) */
+typedef struct KatzeSystemHost {
+    uint32_t struct_size; /* sizeof(KatzeSystemHost) */
     uint32_t reserved; /* Zero. */
     uint64_t context;
     uint32_t (*local_date_time)(uint64_t context, KatzeLocalDateTime *out);
@@ -344,22 +332,34 @@ typedef struct KatzeSystemHostV1 {
                         KatzeBytes parameters, KatzeBytes directory);
     KatzeStatus (*message_box)(uint64_t context, uint32_t task_id, const uint16_t *text,
                                size_t text_len);
-    /* ABI 1.7. Receives requests in order after a successful update. If NULL,
+    /* Receives requests in order after a successful update. If NULL,
      * requests are discarded. Text is valid during the callback and has no
      * terminator. SCRIPT uses the script encoding. UTF16 uses native endian
      * and a byte length. */
     void (*clipboard)(uint64_t context, uint32_t task_id, uint32_t encoding, KatzeBytes text);
-} KatzeSystemHostV1;
+} KatzeSystemHost;
 
-typedef struct KatzeExtensionsV1 {
-    uint32_t struct_size; /* sizeof(KatzeExtensionsV1) */
+typedef struct KatzeCreateInfo {
+    uint32_t struct_size; /* sizeof(KatzeCreateInfo) */
     uint32_t reserved; /* Zero. */
-    const KatzeMovieHostV1 *movie;
-    const KatzeParticleHostV1 *particle;
-    const KatzeModelHostV1 *model; /* Fill only when abi_minor >= 3. */
-    const KatzeWindowHostV1 *window; /* Fill only when abi_minor >= 4. */
-    const KatzeSystemHostV1 *system; /* Fill only when abi_minor >= 6. */
-} KatzeExtensionsV1;
+    const KatzeHost *host;
+    KatzeBytes startup_xml; /* UTF-8. Includes resource categories and logical size. */
+    KatzeBytes entry; /* CP932 script name before category resolution. */
+    KatzeBytes game_defaults_xml;
+    KatzeBytes user_settings_xml;
+    KatzeBytes sound_definition_xml;
+    KatzeBytes sound_user_settings_xml;
+    KatzeBytes script_encoding; /* Encoding label. Empty selects CP932. */
+    const KatzeBytes *fonts; /* Font files, in preference order. */
+    size_t font_count;
+    KatzeBytes script_settings; /* Optional snapshot from KATZE_CONFIG_SCRIPT. */
+    /* Optional services. NULL selects the runtime default for that service. */
+    const KatzeMovieHost *movie;
+    const KatzeParticleHost *particle;
+    const KatzeModelHost *model;
+    const KatzeWindowHost *window;
+    const KatzeSystemHost *system;
+} KatzeCreateInfo;
 
 enum { KATZE_WINDOW_CONTENT = 1, KATZE_WINDOW_MODE = 2 };
 typedef struct KatzeWindowState {
@@ -390,15 +390,13 @@ enum { KATZE_STEP_EXITED = 1, KATZE_STEP_LANGUAGE_REFRESHED = 2 };
  * destroy invalidates the handle, drains accepted session work, and releases
  * all remaining sources before returning. Calls racing with it either execute
  * or return E_HANDLE. Join host callers before unloading the library. */
-typedef struct KatzeApiV1 {
-    uint32_t abi_major;
-    uint32_t abi_minor;
+typedef struct KatzeApi {
+    uint32_t abi_version;
     uint32_t struct_size;
-    uint32_t reserved;
     /* Last failure on this calling thread. UTF-8 without NUL. On E_BUFFER,
      * writes the required size without consuming the message. */
     KatzeStatus (*copy_last_error)(uint8_t *output, size_t capacity, size_t *required);
-    /* Copies input and the host table during the call. Zeroes out on failure. */
+    /* Copies input and callback tables during the call. Zeroes out on failure. */
     KatzeStatus (*create)(const KatzeCreateInfo *, KatzeSession *out);
     KatzeStatus (*destroy)(KatzeSession);
     KatzeStatus (*session_info)(KatzeSession, KatzeSessionInfo *out);
@@ -408,33 +406,28 @@ typedef struct KatzeApiV1 {
     /* Output has room for frames * 2 interleaved floats. Mix on a host producer
      * thread and move the result to the device through a host buffer. */
     KatzeStatus (*mix_stereo)(KatzeSession, uint32_t sample_rate, float *output, size_t frames);
-    /* ABI 1.1. NULL uses the standard create behavior. The movie host table
-     * is copied, and its callbacks run on the owning session thread. */
-    KatzeStatus (*create_with_movie)(const KatzeCreateInfo *, const KatzeMovieHostV1 *,
-                                     KatzeSession *out);
-    /* ABI 1.2. Tables are copied. NULL selects the default for that service. */
-    KatzeStatus (*create_with_extensions)(const KatzeCreateInfo *, const KatzeExtensionsV1 *,
-                                          KatzeSession *out);
-    /* ABI 1.5. Apply current window state before the next step. A missing
+    /* Apply current window state before the next step. A missing
      * rectangle uses the logical surface. A missing mode leaves iswindow
      * unavailable. NULL clears both fields. */
     KatzeStatus (*set_window_state)(KatzeSession, const KatzeWindowState *);
-    /* ABI 1.8. Returns the pending request ID and initial UTF-8 text without
+    /* Returns the pending request ID and initial UTF-8 text without
      * a terminator. A zero ID means no request. On E_BUFFER, retry with the
      * reported byte capacity. Each call reports the request current at that call. */
     KatzeStatus (*text_entry)(KatzeSession, uint64_t *request, uint8_t *output,
                               size_t capacity, size_t *required);
-    /* ABI 1.8. Submit UTF-8 or pass NULL to cancel. A non-NULL empty view
+    /* Submit UTF-8 or pass NULL to cancel. A non-NULL empty view
      * submits an empty string. A stale or already handled ID returns OK with
      * accepted set to zero. IDs are local to their sessions. */
     KatzeStatus (*complete_text_entry)(KatzeSession, uint64_t request, const KatzeBytes *text,
                                        uint32_t *accepted);
-} KatzeApiV1;
+} KatzeApi;
 
-typedef KatzeStatus (*KatzeGetApi)(uint32_t major, uint32_t minimum_size, const KatzeApiV1 **out);
-/* Sole exported symbol. Returns a static immutable table for the library's
- * lifetime. Pass sizeof the table prefix you use as minimum_size. */
-KatzeStatus katze_system2_get_api(uint32_t major, uint32_t minimum_size, const KatzeApiV1 **out);
+typedef KatzeStatus (*KatzeGetApi)(uint32_t abi_version, uint32_t table_size, const KatzeApi **out);
+/* Sole exported symbol. Pass KATZE_ABI_VERSION and sizeof(KatzeApi).
+ * A successful query returns a static immutable table for the library's
+ * lifetime. On E_VERSION, *out is NULL. Version 0 is for development builds:
+ * use the header shipped with the library. */
+KatzeStatus katze_system2_get_api(uint32_t abi_version, uint32_t table_size, const KatzeApi **out);
 
 #ifdef __cplusplus
 }

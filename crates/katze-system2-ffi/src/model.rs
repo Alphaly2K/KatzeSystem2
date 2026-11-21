@@ -3,7 +3,7 @@ use katze_system2::{
     Error, Result,
     host::{
         graphics::Surface,
-        model::{ModelFrame, ModelPlayer, ModelSelection, ModelServices},
+        model::{MAX_BODY_OPTIONS_BYTES, ModelFrame, ModelPlayer, ModelSelection, ModelServices},
         resources::ResourceServices,
         storage::SharedSource,
     },
@@ -34,9 +34,11 @@ pub type SetTone = unsafe extern "C" fn(u64, u64, *const u32) -> Status;
 pub type Frame = unsafe extern "C" fn(u64, u64, u32, *mut Output) -> Status;
 pub type Close = unsafe extern "C" fn(u64, u64);
 
+type DefaultBodyOptions = unsafe extern "C" fn(u64, u64, *mut Bytes) -> Status;
+
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct ModelHostV1 {
+pub struct ModelHostCallbacks {
     struct_size: u32,
     reserved: u32,
     context: u64,
@@ -48,18 +50,19 @@ pub struct ModelHostV1 {
     effects_active: Option<SetMode>,
     frame: Option<Frame>,
     close: Option<Close>,
+    default_body_options: Option<DefaultBodyOptions>,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Services {
-    callbacks: ModelHostV1,
+    callbacks: ModelHostCallbacks,
     open: Open,
     frame: Frame,
     close: Close,
 }
 
 impl Services {
-    pub(super) unsafe fn read(info: *const ModelHostV1) -> FfiResult<Self> {
+    pub(super) unsafe fn read(info: *const ModelHostCallbacks) -> FfiResult<Self> {
         let callbacks = unsafe { read_info(info)? };
         if callbacks.reserved != 0 {
             return Err(Failure::invalid("Model host reserved field must be zero"));
@@ -130,6 +133,25 @@ impl ModelPlayer for Player {
             unsafe { set_options(callbacks.context, self.token, Bytes::of(options)) },
             "set options",
         )
+    }
+
+    fn default_body_options(&mut self) -> Result<Vec<u8>> {
+        let Some(callback) = self.services.callbacks.default_body_options else {
+            return Ok(Vec::new());
+        };
+        let mut output = Bytes::default();
+        let status = unsafe { callback(self.services.callbacks.context, self.token, &mut output) };
+        if !available(status, "default body options")? {
+            return Ok(Vec::new());
+        }
+        if output.len > MAX_BODY_OPTIONS_BYTES {
+            return Err(Error::new(
+                0,
+                "Host model default body options are too long",
+            ));
+        }
+        unsafe { output.copy() }
+            .map_err(|_| Error::new(0, "Invalid host model default body options"))
     }
 
     fn set_body_options(&mut self, options: &[u8]) -> Result<()> {

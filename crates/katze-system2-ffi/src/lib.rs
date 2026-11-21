@@ -12,19 +12,14 @@ mod window;
 mod worker;
 
 use graphics::Render;
-use model::ModelHostV1;
-use movie::MovieHostV1;
-use particle::ParticleHostV1;
+use model::ModelHostCallbacks;
+use movie::MovieHostCallbacks;
+use particle::ParticleHostCallbacks;
 use services::{Close, Host, Input, Open, ReadAt, Store};
 use session::Create;
-use std::{
-    cell::RefCell,
-    fmt::Display,
-    mem::{offset_of, size_of},
-    panic, ptr, slice,
-};
-use system::SystemHostV1;
-use window::WindowHostV1;
+use std::{cell::RefCell, fmt::Display, mem::size_of, panic, ptr, slice};
+use system::SystemHostCallbacks;
+use window::WindowHostCallbacks;
 
 pub type Status = i32;
 pub type Handle = u64;
@@ -128,15 +123,15 @@ unsafe fn view<'a, T>(data: *const T, count: usize) -> FfiResult<&'a [T]> {
 unsafe fn read_info<T: Copy>(info: *const T) -> FfiResult<T> {
     check_span(info, 1)?;
     let size = unsafe { info.cast::<u32>().read() } as usize;
-    if size < size_of::<T>() {
-        return Err(Failure::invalid("Input structure is too small"));
+    if size != size_of::<T>() {
+        return Err(Failure::invalid("Unexpected input structure size"));
     }
     Ok(unsafe { info.read() })
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct HostV1 {
+pub struct HostCallbacks {
     struct_size: u32,
     reserved: u32,
     context: u64,
@@ -153,7 +148,7 @@ pub struct HostV1 {
 pub struct CreateInfo {
     struct_size: u32,
     reserved: u32,
-    host: *const HostV1,
+    host: *const HostCallbacks,
     startup_xml: Bytes,
     entry: Bytes,
     game_defaults_xml: Bytes,
@@ -164,24 +159,11 @@ pub struct CreateInfo {
     fonts: *const Bytes,
     font_count: usize,
     script_settings: Bytes,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct ExtensionsPrefix {
-    struct_size: u32,
-    reserved: u32,
-    movie: *const MovieHostV1,
-    particle: *const ParticleHostV1,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct ExtensionsV1 {
-    prefix: ExtensionsPrefix,
-    model: *const ModelHostV1,
-    window: *const WindowHostV1,
-    system: *const SystemHostV1,
+    movie: *const MovieHostCallbacks,
+    particle: *const ParticleHostCallbacks,
+    model: *const ModelHostCallbacks,
+    window: *const WindowHostCallbacks,
+    system: *const SystemHostCallbacks,
 }
 
 #[repr(C)]
@@ -199,11 +181,9 @@ struct SessionInfo {
 }
 
 #[repr(C)]
-pub struct ApiV1 {
-    abi_major: u32,
-    abi_minor: u32,
+pub struct Api {
+    abi_version: u32,
     struct_size: u32,
-    reserved: u32,
     copy_last_error: unsafe extern "C" fn(*mut u8, usize, *mut usize) -> Status,
     create: unsafe extern "C" fn(*const CreateInfo, *mut Handle) -> Status,
     destroy: extern "C" fn(Handle) -> Status,
@@ -211,20 +191,14 @@ pub struct ApiV1 {
     step: unsafe extern "C" fn(Handle, *const FrameTime, *mut u32) -> Status,
     present: extern "C" fn(Handle) -> Status,
     mix_stereo: unsafe extern "C" fn(Handle, u32, *mut f32, usize) -> Status,
-    create_with_movie:
-        unsafe extern "C" fn(*const CreateInfo, *const MovieHostV1, *mut Handle) -> Status,
-    create_with_extensions:
-        unsafe extern "C" fn(*const CreateInfo, *const ExtensionsV1, *mut Handle) -> Status,
     set_window_state: unsafe extern "C" fn(Handle, *const window::State) -> Status,
     text_entry: unsafe extern "C" fn(Handle, *mut u64, *mut u8, usize, *mut usize) -> Status,
     complete_text_entry: unsafe extern "C" fn(Handle, u64, *const Bytes, *mut u32) -> Status,
 }
 
-static API: ApiV1 = ApiV1 {
-    abi_major: 1,
-    abi_minor: 8,
-    struct_size: size_of::<ApiV1>() as u32,
-    reserved: 0,
+static API: Api = Api {
+    abi_version: 0,
+    struct_size: size_of::<Api>() as u32,
     copy_last_error,
     create,
     destroy,
@@ -232,27 +206,25 @@ static API: ApiV1 = ApiV1 {
     step,
     present,
     mix_stereo,
-    create_with_movie,
-    create_with_extensions,
     set_window_state,
     text_entry,
     complete_text_entry,
 };
 
-/// Query the table for the requested major version and required byte prefix.
+/// Query the table for the requested ABI version and table size.
 ///
 /// # Safety
 /// `out` must point to writable, aligned storage for one table pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn katze_system2_get_api(
-    major: u32,
-    minimum_size: u32,
-    out: *mut *const ApiV1,
+    abi_version: u32,
+    table_size: u32,
+    out: *mut *const Api,
 ) -> Status {
     boundary(|| {
         check_span(out, 1)?;
         unsafe { out.write(ptr::null()) };
-        if major != API.abi_major || minimum_size > API.struct_size {
+        if abi_version != API.abi_version || table_size != API.struct_size {
             return Err(Failure(
                 VERSION,
                 "Unsupported ABI version or table size".into(),
@@ -286,74 +258,27 @@ unsafe extern "C" fn copy_last_error(data: *mut u8, len: usize, required: *mut u
 }
 
 unsafe extern "C" fn create(info: *const CreateInfo, out: *mut Handle) -> Status {
-    unsafe { create_with_extensions(info, ptr::null(), out) }
-}
-
-unsafe extern "C" fn create_with_movie(
-    info: *const CreateInfo,
-    movie: *const MovieHostV1,
-    out: *mut Handle,
-) -> Status {
-    let extensions = ExtensionsV1 {
-        prefix: ExtensionsPrefix {
-            struct_size: size_of::<ExtensionsV1>() as u32,
-            reserved: 0,
-            movie,
-            particle: ptr::null(),
-        },
-        model: ptr::null(),
-        window: ptr::null(),
-        system: ptr::null(),
-    };
-    unsafe { create_with_extensions(info, &extensions, out) }
-}
-
-unsafe extern "C" fn create_with_extensions(
-    info: *const CreateInfo,
-    extensions: *const ExtensionsV1,
-    out: *mut Handle,
-) -> Status {
     boundary(|| {
         worker::check_caller()?;
         check_span(out, 1)?;
         unsafe { out.write(0) };
         let info = unsafe { read_info(info)? };
         let host = Host::new(unsafe { read_info(info.host)? })?;
-        let (mut movie, mut particle, mut model, mut window, mut system) =
-            (None, None, None, None, None);
-        if !extensions.is_null() {
-            let prefix = unsafe { read_info(extensions.cast::<ExtensionsPrefix>())? };
-            if prefix.reserved != 0 {
-                return Err(Failure::invalid(
-                    "Extension table reserved field must be zero",
-                ));
-            }
-            if !prefix.movie.is_null() {
-                movie = Some(unsafe { movie::Factory::read(prefix.movie)? });
-            }
-            if !prefix.particle.is_null() {
-                particle = Some(unsafe { particle::Services::read(prefix.particle)? });
-            }
-            let size = prefix.struct_size as usize;
-            if size >= offset_of!(ExtensionsV1, window) {
-                let model_info = unsafe { ptr::addr_of!((*extensions).model).read() };
-                if !model_info.is_null() {
-                    model = Some(unsafe { model::Services::read(model_info)? });
-                }
-            }
-            if size >= offset_of!(ExtensionsV1, system) {
-                let window_info = unsafe { ptr::addr_of!((*extensions).window).read() };
-                if !window_info.is_null() {
-                    window = Some(unsafe { window::Services::read(window_info)? });
-                }
-            }
-            if size >= size_of::<ExtensionsV1>() {
-                let system_info = unsafe { ptr::addr_of!((*extensions).system).read() };
-                if !system_info.is_null() {
-                    system = Some(unsafe { SystemHostV1::read(system_info)? });
-                }
-            }
-        }
+        let movie = (!info.movie.is_null())
+            .then(|| unsafe { movie::Factory::read(info.movie) })
+            .transpose()?;
+        let particle = (!info.particle.is_null())
+            .then(|| unsafe { particle::Services::read(info.particle) })
+            .transpose()?;
+        let model = (!info.model.is_null())
+            .then(|| unsafe { model::Services::read(info.model) })
+            .transpose()?;
+        let window = (!info.window.is_null())
+            .then(|| unsafe { window::Services::read(info.window) })
+            .transpose()?;
+        let system = (!info.system.is_null())
+            .then(|| unsafe { SystemHostCallbacks::read(info.system) })
+            .transpose()?;
         let setup = unsafe { Create::copy(info)? };
         let handle =
             worker::start(move || setup.start(host, movie, particle, model, window, system))?;

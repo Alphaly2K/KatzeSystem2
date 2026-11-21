@@ -110,6 +110,8 @@ actor 5 1 20,40
 actor load model,1,0,5
 wait 1
 actor load model,1,0,6,,9
+actor m2body
+wait 1
 actor m2enable_eff 0
 actor m2body 1,,3
 m2_waiteff actor

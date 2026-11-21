@@ -66,7 +66,7 @@ pub type End = unsafe extern "C" fn(u64, u64);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct ParticleHostV1 {
+pub struct ParticleHostCallbacks {
     struct_size: u32,
     reserved: u32,
     context: u64,
@@ -86,7 +86,7 @@ pub(super) struct Services {
 }
 
 impl Services {
-    pub(super) unsafe fn read(info: *const ParticleHostV1) -> FfiResult<Self> {
+    pub(super) unsafe fn read(info: *const ParticleHostCallbacks) -> FfiResult<Self> {
         let info = unsafe { read_info(info)? };
         if info.reserved != 0 {
             return Err(Failure::invalid(

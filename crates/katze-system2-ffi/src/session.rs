@@ -2,7 +2,7 @@ use super::{
     CreateInfo, Failure, FfiResult, FrameTime,
     graphics::PRESENT,
     services::{Host, Resources},
-    system::SystemHostV1,
+    system::SystemHostCallbacks,
     view, window,
 };
 use katze_system2::{
@@ -67,7 +67,7 @@ impl Create {
         particle: Option<super::particle::Services>,
         model: Option<super::model::Services>,
         window: Option<window::Services>,
-        system: Option<SystemHostV1>,
+        system: Option<SystemHostCallbacks>,
     ) -> FfiResult<Session> {
         let mut setup = GameSetup::standard().map_err(Failure::runtime)?;
         let optional = |bytes: &Vec<u8>| (!bytes.is_empty()).then_some(());
@@ -150,7 +150,7 @@ pub(super) struct Session {
     game: GameRuntime,
     host: Host,
     window: Option<window::Services>,
-    system: Option<SystemHostV1>,
+    system: Option<SystemHostCallbacks>,
     window_closed: bool,
     text_request: Option<Arc<str>>,
     text_request_id: u64,

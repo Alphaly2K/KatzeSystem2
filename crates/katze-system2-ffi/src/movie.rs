@@ -39,7 +39,7 @@ pub type Close = unsafe extern "C" fn(u64, u64);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct MovieHostV1 {
+pub struct MovieHostCallbacks {
     struct_size: u32,
     reserved: u32,
     context: u64,
@@ -59,7 +59,7 @@ pub(super) struct Factory {
 }
 
 impl Factory {
-    pub(super) unsafe fn read(info: *const MovieHostV1) -> FfiResult<Self> {
+    pub(super) unsafe fn read(info: *const MovieHostCallbacks) -> FfiResult<Self> {
         let info = unsafe { read_info(info)? };
         if info.reserved != 0 {
             return Err(Failure::invalid("Movie host reserved field must be zero"));

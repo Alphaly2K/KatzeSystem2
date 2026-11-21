@@ -1,4 +1,4 @@
-use super::{ABSENT, Bytes, Failure, FfiResult, HostV1, OK, Status};
+use super::{ABSENT, Bytes, Failure, FfiResult, HostCallbacks, OK, Status};
 use katze_system2::{Error, Result};
 
 mod input;
@@ -8,10 +8,10 @@ pub(super) use input::Input;
 pub(super) use storage::{Close, Open, ReadAt, Resources, Store};
 
 #[derive(Clone, Copy)]
-pub(super) struct Host(pub(super) HostV1);
+pub(super) struct Host(pub(super) HostCallbacks);
 
 impl Host {
-    pub(super) fn new(host: HostV1) -> FfiResult<Self> {
+    pub(super) fn new(host: HostCallbacks) -> FfiResult<Self> {
         if host.reserved != 0 {
             return Err(Failure::invalid("Host table reserved field must be zero"));
         }

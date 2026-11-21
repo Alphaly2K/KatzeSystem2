@@ -45,7 +45,7 @@ type ConfirmClose = unsafe extern "C" fn(u64) -> u32;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct WindowHostV1 {
+pub struct WindowHostCallbacks {
     struct_size: u32,
     reserved: u32,
     context: u64,
@@ -63,7 +63,7 @@ pub(super) struct Services {
 }
 
 impl Services {
-    pub(super) unsafe fn read(info: *const WindowHostV1) -> FfiResult<Self> {
+    pub(super) unsafe fn read(info: *const WindowHostCallbacks) -> FfiResult<Self> {
         let info = unsafe { read_info(info)? };
         if info.reserved != 0 {
             return Err(Failure::invalid("Window host reserved field must be zero"));

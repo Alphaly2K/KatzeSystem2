@@ -10,7 +10,7 @@
 
 #define BYTES(s) { (const uint8_t *)(s), sizeof(s) - 1 }
 
-static const KatzeApiV1 *api;
+static const KatzeApi *api;
 
 typedef struct Host {
     const char *root;
@@ -32,6 +32,7 @@ typedef struct Host {
     size_t particle_presented;
     KatzeSourceReader model_source;
     size_t model_opened, model_closed, model_options, model_body, model_mode;
+    size_t model_body_defaults;
     size_t model_pending_checks, model_presented;
     uint32_t model_until;
     unsigned fullscreen_toggles, minimize_calls, close_confirmations;
@@ -353,8 +354,22 @@ static KatzeStatus set_model_options(uint64_t context, uint64_t token, KatzeByte
 
 static KatzeStatus set_model_body(uint64_t context, uint64_t token, KatzeBytes options) {
     Host *host = host_of(context);
-    assert(token == 17 && name_is(options, "1,,3"));
-    ++host->model_body;
+    assert(token == 17);
+    if (host->model_body_defaults == 0) {
+        assert(host->model_options == 1 && name_is(options, "next"));
+        ++host->model_body_defaults;
+    } else {
+        assert(name_is(options, "1,,3"));
+        ++host->model_body;
+    }
+    return KATZE_OK;
+}
+
+static KatzeStatus model_default_body_options(uint64_t context, uint64_t token, KatzeBytes *out) {
+    Host *host = host_of(context);
+    assert(token == 17 && host->model_body == 0);
+    if (!host->model_options) return KATZE_ABSENT;
+    *out = (KatzeBytes)BYTES("next");
     return KATZE_OK;
 }
 
@@ -666,7 +681,7 @@ static void check_text_entry(Host *host, KatzeCreateInfo create) {
     static const KatzeBytes entry = BYTES("text-entry");
     static const KatzeBytes malformed = BYTES("\xff");
     static const KatzeBytes answer = BYTES("\xe3\x81\x82");
-    KatzeHostV1 callbacks = *create.host;
+    KatzeHost callbacks = *create.host;
     callbacks.context = (uint64_t)(uintptr_t)host;
     callbacks.store = store_text_entry;
     create.entry = entry;
@@ -725,21 +740,21 @@ int main(int argc, char *argv[]) {
     if (!library) { fprintf(stderr, "%s\n", dlerror()); return 1; }
     KatzeGetApi get_api = (KatzeGetApi)dlsym(library, "katze_system2_get_api");
     assert(get_api);
-    must(get_api(KATZE_ABI_MAJOR, offsetof(KatzeApiV1, create_with_movie), &api));
-    const KatzeApiV1 *extended;
-    must(get_api(KATZE_ABI_MAJOR, offsetof(KatzeApiV1, text_entry), &extended));
-    assert(api == extended);
-    must(get_api(KATZE_ABI_MAJOR, sizeof(KatzeApiV1), &extended));
-    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 8 &&
-           api->struct_size >= sizeof(*api));
-    const KatzeApiV1 *unsupported = api;
-    assert(get_api(2, 0, &unsupported) == KATZE_E_VERSION && !unsupported);
-    assert(get_api(1, UINT32_MAX, &unsupported) == KATZE_E_VERSION && !unsupported);
+    must(get_api(KATZE_ABI_VERSION, sizeof(KatzeApi), &api));
+    assert(api->abi_version == KATZE_ABI_VERSION && api->struct_size == sizeof(*api));
+    const KatzeApi *unsupported = api;
+    assert(get_api(1, sizeof(KatzeApi), &unsupported) == KATZE_E_VERSION && !unsupported);
+    unsupported = api;
+    assert(get_api(KATZE_ABI_VERSION, sizeof(KatzeApi) - 1, &unsupported) == KATZE_E_VERSION &&
+           !unsupported);
+    unsupported = api;
+    assert(get_api(KATZE_ABI_VERSION, sizeof(KatzeApi) + 1, &unsupported) == KATZE_E_VERSION &&
+           !unsupported);
     size_t error_size;
     assert(api->copy_last_error(NULL, 0, &error_size) == KATZE_E_BUFFER && error_size > 0);
 
     Host host = { .root = argv[2] };
-    const KatzeHostV1 services = {
+    const KatzeHost services = {
         .struct_size = sizeof(services), .context = (uint64_t)(uintptr_t)&host,
         .open = open_source, .read_at = read_source, .close = close_source,
         .store = store, .input = input, .render = render,
@@ -792,21 +807,23 @@ int main(int argc, char *argv[]) {
     assert(host.opened == 2 && host.closed == host.opened);
     assert(host.presented && host.readbacks && host.triangles && host.polls);
     Host playback = { .root = argv[2] };
-    KatzeHostV1 movie_services = services;
+    KatzeHost movie_services = services;
     movie_services.context = (uint64_t)(uintptr_t)&playback;
     KatzeCreateInfo movie_create = create;
     static const KatzeBytes movie_entry = BYTES("movie");
     movie_create.entry = movie_entry;
     movie_create.host = &movie_services;
-    KatzeMovieHostV1 movie = {
+    KatzeMovieHost movie = {
         .struct_size = sizeof(movie), .context = movie_services.context,
         .open = open_movie, .advance = advance_movie, .rewind = rewind_movie, .close = close_movie,
     };
-    KatzeMovieHostV1 invalid_movie = movie;
+    KatzeMovieHost invalid_movie = movie;
     invalid_movie.close = NULL;
-    assert(api->create_with_movie(&movie_create, &invalid_movie, &playback.session) == KATZE_E_INVALID);
+    movie_create.movie = &invalid_movie;
+    assert(api->create(&movie_create, &playback.session) == KATZE_E_INVALID);
     assert(playback.session == 0 && playback.opened == 0);
-    must(api->create_with_movie(&movie_create, &movie, &playback.session));
+    movie_create.movie = &movie;
+    must(api->create(&movie_create, &playback.session));
     nonzero = 0;
     for (uint32_t tick = 1; tick <= 20; ++tick) {
         KatzeFrameTime time = { tick, 1, 17 * tick };
@@ -822,20 +839,18 @@ int main(int argc, char *argv[]) {
     assert(playback.movie_opened == 1 && playback.movie_closed == 1);
     assert(playback.opened == 2 && playback.closed == playback.opened);
     Host effect = { .root = argv[2] };
-    KatzeHostV1 effect_services = services;
+    KatzeHost effect_services = services;
     effect_services.context = (uint64_t)(uintptr_t)&effect;
     KatzeCreateInfo effect_create = create;
     static const KatzeBytes effect_entry = BYTES("particle");
     effect_create.entry = effect_entry;
     effect_create.host = &effect_services;
-    KatzeParticleHostV1 particle = {
+    KatzeParticleHost particle = {
         .struct_size = sizeof(particle), .context = effect_services.context,
         .open = open_particle, .update = update_particle, .stop = stop_particle, .close = close_particle,
     };
-    KatzeExtensionsV1 extensions = {
-        .struct_size = sizeof(extensions), .particle = &particle,
-    };
-    must(api->create_with_extensions(&effect_create, &extensions, &effect.session));
+    effect_create.particle = &particle;
+    must(api->create(&effect_create, &effect.session));
     for (uint32_t tick = 1; tick <= 8; ++tick) {
         KatzeFrameTime time = { tick, 1, 17 * tick };
         uint32_t flags;
@@ -849,21 +864,20 @@ int main(int argc, char *argv[]) {
     assert(effect.particle_opened == 1 && effect.particle_closed == 1);
     assert(effect.opened == 2 && effect.closed == effect.opened);
     Host model = { .root = argv[2] };
-    KatzeHostV1 model_services = services;
+    KatzeHost model_services = services;
     model_services.context = (uint64_t)(uintptr_t)&model;
     KatzeCreateInfo model_create = create;
     static const KatzeBytes model_entry = BYTES("model");
     model_create.entry = model_entry;
     model_create.host = &model_services;
-    const KatzeModelHostV1 model_host = {
+    const KatzeModelHost model_host = {
         .struct_size = sizeof(model_host), .context = model_services.context,
         .open = open_model, .set_options = set_model_options, .set_body_options = set_model_body,
         .set_effects_mode = set_model_mode, .effects_active = model_effect_active,
-        .frame = model_frame, .close = close_model,
+        .frame = model_frame, .close = close_model, .default_body_options = model_default_body_options,
     };
-    extensions.particle = NULL;
-    extensions.model = &model_host;
-    must(api->create_with_extensions(&model_create, &extensions, &model.session));
+    model_create.model = &model_host;
+    must(api->create(&model_create, &model.session));
     for (uint32_t tick = 1; tick <= 12; ++tick) {
         KatzeFrameTime time = { tick, 1, 17 * tick };
         const size_t presented = model.model_presented;
@@ -877,24 +891,23 @@ int main(int argc, char *argv[]) {
             assert(model.model_presented == presented);
     }
     assert(model.model_opened == 1 && model.model_options == 1);
-    assert(model.model_mode == 1 && model.model_body == 1);
+    assert(model.model_mode == 1 && model.model_body == 1 && model.model_body_defaults == 1);
     assert(model.model_pending_checks > 1 && model.model_presented > 1 && model.model_presented < 12);
     must(api->destroy(model.session));
     assert(model.model_closed == 1 && model.opened == model.closed);
     Host window = { .root = argv[2] };
-    KatzeHostV1 window_services = services;
+    KatzeHost window_services = services;
     window_services.context = (uint64_t)(uintptr_t)&window;
     KatzeCreateInfo window_create = create;
     static const KatzeBytes window_entry = BYTES("window");
     window_create.entry = window_entry;
     window_create.host = &window_services;
-    const KatzeWindowHostV1 window_host = {
+    const KatzeWindowHost window_host = {
         .struct_size = sizeof(window_host), .context = window_services.context,
         .toggle_fullscreen = toggle_fullscreen, .minimize = minimize, .confirm_close = confirm_close,
     };
-    extensions.model = NULL;
-    extensions.window = &window_host;
-    must(api->create_with_extensions(&window_create, &extensions, &window.session));
+    window_create.window = &window_host;
+    must(api->create(&window_create, &window.session));
     uint32_t flags;
     KatzeFrameTime time = {1, 1, 17};
     must(api->step(window.session, &time, &flags));
@@ -912,13 +925,14 @@ int main(int argc, char *argv[]) {
     static const KatzeBytes exit_entry = BYTES("window-exit");
     window_create.entry = exit_entry;
     window.worker_known = 0;
-    must(api->create_with_extensions(&window_create, &extensions, &window.session));
+    must(api->create(&window_create, &window.session));
     time = (KatzeFrameTime){1, 1, 17};
     must(api->step(window.session, &time, &flags));
     assert(flags == KATZE_STEP_EXITED && window.close_confirmations == 2);
     must(api->destroy(window.session));
     assert(window.opened == window.closed);
 
+    window_create.window = NULL;
     window.worker_known = 0;
     must(api->create(&window_create, &window.session));
     time = (KatzeFrameTime){1, 1, 17};
@@ -944,7 +958,7 @@ int main(int argc, char *argv[]) {
     assert(window.opened == window.closed);
 
     Host capture = { .root = argv[2] };
-    KatzeHostV1 capture_services = services;
+    KatzeHost capture_services = services;
     capture_services.context = (uint64_t)(uintptr_t)&capture;
     capture_services.store = store_capture;
     capture_services.render = capture_render;
@@ -966,7 +980,7 @@ int main(int argc, char *argv[]) {
     must(api->destroy(capture.session));
     assert(capture.opened == capture.closed);
     Host state = { .root = argv[2] };
-    KatzeHostV1 state_services = services;
+    KatzeHost state_services = services;
     state_services.context = (uint64_t)(uintptr_t)&state;
     state_services.store = store_window_state;
     KatzeCreateInfo state_create = create;
@@ -992,20 +1006,19 @@ int main(int argc, char *argv[]) {
     must(api->destroy(state.session));
     assert(state.opened == state.closed);
     Host system = { .root = argv[2] };
-    KatzeHostV1 system_services = services;
+    KatzeHost system_services = services;
     system_services.context = (uint64_t)(uintptr_t)&system;
     KatzeCreateInfo system_create = create;
     static const KatzeBytes system_entry = BYTES("system");
     system_create.host = &system_services;
     system_create.entry = system_entry;
-    const KatzeSystemHostV1 system_host = {
+    const KatzeSystemHost system_host = {
         .struct_size = sizeof(system_host), .context = system_services.context,
         .local_date_time = local_date_time, .open = open_system, .message_box = system_message,
         .clipboard = clipboard,
     };
-    extensions.window = NULL;
-    extensions.system = &system_host;
-    must(api->create_with_extensions(&system_create, &extensions, &system.session));
+    system_create.system = &system_host;
+    must(api->create(&system_create, &system.session));
     time = (KatzeFrameTime){1, 1, 17};
     must(api->step(system.session, &time, &flags));
     assert(!flags && system.system_requests == 5);

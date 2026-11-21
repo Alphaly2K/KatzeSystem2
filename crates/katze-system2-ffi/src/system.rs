@@ -23,34 +23,23 @@ type Clipboard = unsafe extern "C" fn(u64, u32, u32, Bytes);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct SystemPrefix {
+pub struct SystemHostCallbacks {
     struct_size: u32,
     reserved: u32,
     context: u64,
     local_date_time: Option<LocalTime>,
     open: Option<Open>,
     message_box: Option<MessageBox>,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct SystemHostV1 {
-    prefix: SystemPrefix,
     clipboard: Option<Clipboard>,
 }
 
-impl SystemHostV1 {
+impl SystemHostCallbacks {
     pub(super) unsafe fn read(info: *const Self) -> FfiResult<Self> {
-        let prefix = unsafe { read_info(info.cast::<SystemPrefix>())? };
-        if prefix.reserved != 0 {
+        let info = unsafe { read_info(info)? };
+        if info.reserved != 0 {
             return Err(Failure::invalid("System host reserved field must be zero"));
         }
-        let clipboard = if prefix.struct_size as usize >= size_of::<Self>() {
-            unsafe { std::ptr::addr_of!((*info).clipboard).read() }
-        } else {
-            None
-        };
-        Ok(Self { prefix, clipboard })
+        Ok(info)
     }
 
     pub(super) fn dispatch_clipboard(self, requests: &[ClipboardRequest]) {
@@ -68,16 +57,16 @@ impl SystemHostV1 {
                     },
                 ),
             };
-            unsafe { callback(self.prefix.context, request.task_id, encoding, text) };
+            unsafe { callback(self.context, request.task_id, encoding, text) };
         }
     }
 }
 
-impl SystemServices for SystemHostV1 {
+impl SystemServices for SystemHostCallbacks {
     fn local_date_time(&mut self) -> Option<LocalDateTime> {
-        let local_date_time = self.prefix.local_date_time?;
+        let local_date_time = self.local_date_time?;
         let mut date = DateTime::default();
-        let available = unsafe { local_date_time(self.prefix.context, &mut date) };
+        let available = unsafe { local_date_time(self.context, &mut date) };
         (available != 0).then_some(LocalDateTime {
             year: date.year,
             month: date.month,
@@ -97,12 +86,11 @@ impl SystemServices for SystemHostV1 {
         directory: &[u8],
     ) -> Result<()> {
         let callback = self
-            .prefix
             .open
             .ok_or_else(|| Error::new(0, "Host system open callback is unavailable"))?;
         let status = unsafe {
             callback(
-                self.prefix.context,
+                self.context,
                 task_id,
                 Bytes::of(target),
                 Bytes::of(parameters),
@@ -115,10 +103,9 @@ impl SystemServices for SystemHostV1 {
 
     fn message_box(&mut self, task_id: u32, text: &[u16]) -> Result<()> {
         let callback = self
-            .prefix
             .message_box
             .ok_or_else(|| Error::new(0, "Host message box callback is unavailable"))?;
-        let status = unsafe { callback(self.prefix.context, task_id, text.as_ptr(), text.len()) };
+        let status = unsafe { callback(self.context, task_id, text.as_ptr(), text.len()) };
         callback_status(status, "system message box")?;
         Ok(())
     }
