@@ -22,7 +22,7 @@
 
 可选的 `KatzeModelHost.default_body_options` 按当前模型选择返回脚本编码下的默认主体差分键，最多 767 字节且不含 NUL。运行时在模型选择更新后读取并缓存默认值，供无参数的 `m2body` 重发。脚本设置了不同的主体参数后，后续重发沿用脚本值。`KATZE_ABSENT` 或省略回调表示空默认值。
 
-`get_setting` 和 `set_setting` 读取及修改整个会话的模型设置，键使用 `KATZE_MODEL_*` 常量。惯性级别和开关带有脚本编码的组名，其他设置的组名为空。`get_setting` 返回 `KATZE_OK` 时写入有符号值，返回 `KATZE_ABSENT` 时保留脚本原值。`reset_settings` 恢复宿主配置的默认值。`reset_view` 使用会话逻辑宽高重建模型视图。这些回调均可省略，也可以返回 `KATZE_ABSENT` 跳过操作。
+`get_setting` 和 `set_setting` 读取及修改整个会话的模型设置，键使用 `KATZE_MODEL_*` 常量。惯性级别和开关带有脚本编码的组名，其他设置的组名为空。`get_setting` 返回 `KATZE_OK` 时将有符号值送到脚本的局部数值槽，返回 `KATZE_ABSENT` 时保留该槽原值。`reset_settings` 恢复宿主配置的默认值。`reset_view` 使用会话逻辑宽高重建模型视图。这些回调均可省略，也可以返回 `KATZE_ABSENT` 跳过操作。
 
 提供 `KatzeWindowHost` 后，`step` 会把脚本发出的全屏切换、最小化和关闭确认交给窗口宿主。脚本请求展示电影窗口时，`step` 调用可选的 `raise`。宿主报告切换后的全屏状态，运行时将其写入窗口配置。宿主确认关闭或脚本发送直接退出通知后，`step` 返回 `KATZE_STEP_EXITED`。省略窗口回调时，`step` 仍处理直接退出和游戏内部的任务通知，并忽略需要窗口操作的请求。应在收到退出标记后销毁会话。运行中的会话可通过可选回调 `open_system_properties`、`rebuild_menu` 和 `menu_item` 接收系统属性页及菜单通知。菜单重建使用当前调试模式。菜单项状态按脚本提交顺序送达，保留原始值。
 

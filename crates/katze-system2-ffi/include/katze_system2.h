@@ -311,7 +311,7 @@ typedef struct KatzeModelHost {
      * Keep the output bytes valid until the next model callback. */
     KatzeStatus (*default_body_options)(uint64_t context, uint64_t token, KatzeBytes *out);
     /* Optional session-wide controls. group is in the script encoding and is
-     * empty for settings without a group. ABSENT leaves a script query slot
+     * empty for settings without a group. ABSENT leaves a script local slot
      * unchanged or completes a request without applying it. */
     KatzeStatus (*get_setting)(uint64_t context, uint32_t setting, KatzeBytes group,
                                int32_t *out);

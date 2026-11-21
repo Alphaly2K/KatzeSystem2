@@ -711,8 +711,10 @@ fn model_configuration_routes_queries_and_resets_to_the_session_host() -> Result
     }
     let program = Program::from_text(
         br#"#START
-$0=17
-$1=19
+$0=81
+$1=82
+\0=17
+\1=19
 m2_getconf iner_lv 0 hair
 m2_getconf motion 1
 m2_getconf iner_lv 512 hair
@@ -724,6 +726,8 @@ m2_setconf iner_lv (($2+=1)*-30) coat
 m2_setconf iner_enable 1
 m2_setconf reset
 m2_resetview
+$3=\0
+$4=\1
 wait 10
 "#,
     )?;
@@ -743,10 +747,11 @@ wait 10
         let mut scene = Scene::new(program.clone(), runtime.host().handle_allocator())?;
         assert!(runtime.update_fes_scene(0, &mut scene, 1)?);
         let values = &runtime.numbers().shared;
-        assert_eq!(values[1], 19);
+        assert_eq!(&values[..2], [81, 82]);
+        assert_eq!(values[4], 19);
         assert_eq!(values[512], 0);
         if enabled {
-            assert_eq!(&values[..3], [-37, 19, 1]);
+            assert_eq!(&values[2..4], [1, -37]);
             assert_eq!(
                 *calls.borrow(),
                 [
@@ -761,7 +766,7 @@ wait 10
                 ]
             );
         } else {
-            assert_eq!(&values[..3], [17, 19, 0]);
+            assert_eq!(&values[2..4], [0, 17]);
             assert!(calls.borrow().is_empty());
         }
     }

@@ -339,10 +339,12 @@ impl<F: ObjectFactory> Store<'_, F> {
             host.set_setting(setting, group, number)
         } else {
             if let Some(value) = host.get_setting(setting, group)? {
-                if (0..512).contains(&number) {
-                    if let Some(slot) = self.numbers.shared.get_mut(number as usize) {
-                        *slot = value;
-                    }
+                if let Some(slot) = scene
+                    .interpreter
+                    .local_values_mut()
+                    .get_mut(number as usize)
+                {
+                    *slot = value;
                 }
             }
             Ok(())

@@ -104,13 +104,13 @@ model = b"".join([
     instruction(0x3B),
 ])
 (root / "model.kcs").write_bytes(kcs(model, [(64, b"actor")]))
-(root / "actor.fes").write_bytes(b"""#DEFINE
+(root / "actor.fes").write_bytes(br"""#DEFINE
 M2PLANE actor
 #OBJECT PRI DISP POS
 actor 5 1 20,40
 #START
 m2_getconf iner_lv 0 hair
-m2_setconf iner_lv $0 coat
+m2_setconf iner_lv \0 coat
 m2_setconf reset
 m2_resetview
 actor load model,1,0,5
