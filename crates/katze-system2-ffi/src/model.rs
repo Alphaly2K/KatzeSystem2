@@ -66,6 +66,8 @@ pub struct ModelHostCallbacks {
     reset_view: Option<ResetView>,
     clear_actions: Option<ActionControl>,
     advance_action: Option<ActionControl>,
+    start_action: Option<unsafe extern "C" fn(u64, u64, Bytes) -> Status>,
+    action_active: Option<ActionControl>,
 }
 
 #[derive(Clone, Copy)]
@@ -192,6 +194,26 @@ struct Player {
 }
 
 impl ModelPlayer for Player {
+    fn start_action(&mut self, name: &[u8]) -> Result<()> {
+        if let Some(callback) = self.services.callbacks.start_action {
+            available(
+                unsafe { callback(self.services.callbacks.context, self.token, Bytes::of(name)) },
+                "start action",
+            )?;
+        }
+        Ok(())
+    }
+
+    fn action_active(&mut self) -> Result<bool> {
+        match self.services.callbacks.action_active {
+            Some(callback) => available(
+                unsafe { callback(self.services.callbacks.context, self.token) },
+                "query action",
+            ),
+            None => Ok(false),
+        }
+    }
+
     fn clear_actions(&mut self) -> Result<()> {
         if let Some(callback) = self.services.callbacks.clear_actions {
             available(

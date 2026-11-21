@@ -10,7 +10,9 @@ use crate::{
 pub(crate) const LOAD: u32 = 533;
 pub(crate) const BUSY: u32 = 537;
 pub(crate) const CLEAR_ACTIONS: u32 = 559;
+pub(crate) const START_ACTION: u32 = 560;
 pub(crate) const ADVANCE_ACTION: u32 = 561;
+pub(crate) const ACTION_ACTIVE: u32 = 562;
 
 pub(super) struct ModelPlane {
     plane: PlaneObject,
@@ -139,6 +141,23 @@ impl TaskObject for ModelPlane {
                     host.open_model(selection, command.data[0] != 0)?
                 };
                 self.draw_frame(host, None)?;
+            }
+            START_ACTION => {
+                if let Some(player) = &mut self.player {
+                    let name = buffers
+                        .data1
+                        .as_deref()
+                        .map(crate::resource::terminated)
+                        .ok_or_else(|| Error::new(0, "缺少模型动作名称"))?;
+                    player.start_action(name)?;
+                }
+                *output = 0;
+            }
+            ACTION_ACTIVE => {
+                *output = match &mut self.player {
+                    Some(player) => u32::from(player.action_active()?),
+                    None => 0,
+                };
             }
             CLEAR_ACTIONS | ADVANCE_ACTION => {
                 if let Some(player) = &mut self.player {

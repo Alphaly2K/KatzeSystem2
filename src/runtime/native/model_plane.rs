@@ -1,7 +1,9 @@
 use super::{ObjectFactory, ObjectHost};
 use crate::{
     Error, Result,
-    graphics::model_plane::{ADVANCE_ACTION, BUSY, CLEAR_ACTIONS, LOAD},
+    graphics::model_plane::{
+        ACTION_ACTIVE, ADVANCE_ACTION, BUSY, CLEAR_ACTIONS, LOAD, START_ACTION,
+    },
     kcs::{Interpreter, NativeReturn, format_string},
     read,
     runtime::kind,
@@ -22,7 +24,7 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                 .is_some_and(|node| node.kind == kind::MODEL_PLANE)
                 && self.require_reachable(id)
         }) else {
-            return Ok(if index == 909 {
+            return Ok(if matches!(index, 909 | 1027 | 1028) {
                 NativeReturn::Value(0)
             } else {
                 NativeReturn::Continue
@@ -46,6 +48,24 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
             909 if arguments.len() == 4 => Ok(NativeReturn::Value(
                 self.command_target(target, BUSY, [0; 3])?,
             )),
+            1027 if arguments.len() == 8 => {
+                let mut name = format_string(vm, read::u32_at(arguments, 4)?, 0)?;
+                self.command_target_with_buffers(
+                    target,
+                    START_ACTION,
+                    [0; 3],
+                    &mut CommandBuffers {
+                        data1: Some(&mut name),
+                        ..Default::default()
+                    },
+                )?;
+                Ok(NativeReturn::Value(0))
+            }
+            1028 if arguments.len() == 4 => Ok(NativeReturn::Value(self.command_target(
+                target,
+                ACTION_ACTIVE,
+                [0; 3],
+            )?)),
             1047 | 1048 if arguments.len() == 4 => {
                 let code = if index == 1047 {
                     ADVANCE_ACTION

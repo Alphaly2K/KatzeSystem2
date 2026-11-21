@@ -263,6 +263,27 @@ impl Player {
 }
 
 impl ModelPlayer for Player {
+    fn start_action(&mut self, name: &[u8]) -> Result<()> {
+        self.sync_configuration()?;
+        if self.capabilities & ACTION_CONTROL != 0 {
+            self.input.write_all(b"G\x02\0\0\0").map_err(host_error)?;
+            write_field(&mut self.input, name).map_err(host_error)?;
+            if !self.accepted()? {
+                return Err(Error::new(0, "Model host rejected action start"));
+            }
+            self.last_frame = None;
+        }
+        Ok(())
+    }
+
+    fn action_active(&mut self) -> Result<bool> {
+        self.sync_configuration()?;
+        if self.capabilities & ACTION_CONTROL == 0 {
+            return Ok(false);
+        }
+        self.request_words(b'G', &[3])
+    }
+
     fn clear_actions(&mut self) -> Result<()> {
         self.update_action(0)
     }

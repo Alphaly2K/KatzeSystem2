@@ -16,6 +16,8 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 enum Event {
     Open(Vec<u8>),
     ReadModel,
+    StartAction(Vec<u8>),
+    ActionActive,
     AdvanceAction,
     ClearActions,
     Options(Vec<u8>),
@@ -86,6 +88,18 @@ struct Player {
 }
 
 impl ModelPlayer for Player {
+    fn start_action(&mut self, name: &[u8]) -> Result<()> {
+        self.events
+            .borrow_mut()
+            .push(Event::StartAction(name.to_vec()));
+        Ok(())
+    }
+
+    fn action_active(&mut self) -> Result<bool> {
+        self.events.borrow_mut().push(Event::ActionActive);
+        Ok(true)
+    }
+
     fn advance_action(&mut self) -> Result<()> {
         self.events.borrow_mut().push(Event::AdvanceAction);
         Ok(())
@@ -835,6 +849,13 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
     instruction(0x25, &[(0x13, 0)]);
     instruction(0x2b, &[(3, 909), (3, 4)]);
     instruction(0x26, &[(3, 4)]);
+    instruction(0x25, &[(0x13, 0)]);
+    instruction(0x25, &[(3, 96)]);
+    instruction(0x2b, &[(3, 1027), (3, 8)]);
+    instruction(0x26, &[(3, 8)]);
+    instruction(0x25, &[(0x13, 0)]);
+    instruction(0x2b, &[(3, 1028), (3, 4)]);
+    instruction(0x26, &[(3, 12)]);
     for action in [1047, 1048] {
         instruction(0x25, &[(0x13, 0)]);
         instruction(0x2b, &[(3, action), (3, 4)]);
@@ -843,6 +864,7 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
     let mut memory = vec![0; 128];
     memory[64..69].copy_from_slice(b"model");
     memory[80..91].copy_from_slice(b"model,1,0,5");
+    memory[96..101].copy_from_slice(b"greet");
     let program = Kcs::from_code(&code, memory, 128)?;
 
     let events = Rc::new(RefCell::new(Vec::new()));
@@ -865,12 +887,15 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
     let vm = runtime.object(entry).unwrap().interpreter().unwrap();
     let id = u32::from_le_bytes(vm.read(0, 4)?.try_into().unwrap());
     assert_eq!(runtime.tree().node(id).unwrap().kind, kind::MODEL_PLANE);
-    assert_eq!(vm.read(4, 4)?, &[0; 4]);
+    assert_eq!(vm.read(4, 8)?, &[0; 8]);
+    assert_eq!(vm.read(12, 4)?, &1u32.to_le_bytes());
     assert_eq!(
-        &events.borrow()[..4],
+        &events.borrow()[..6],
         &[
             Event::ReadModel,
             Event::Open(b"model,1,0,5".to_vec()),
+            Event::StartAction(b"greet".to_vec()),
+            Event::ActionActive,
             Event::AdvanceAction,
             Event::ClearActions
         ]
