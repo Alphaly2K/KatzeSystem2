@@ -324,6 +324,7 @@ typedef struct KatzeModelHost {
     KatzeStatus (*advance_action)(uint64_t context, uint64_t token);
     KatzeStatus (*start_action)(uint64_t context, uint64_t token, KatzeBytes name);
     KatzeStatus (*action_active)(uint64_t context, uint64_t token);
+    KatzeStatus (*attribute)(uint64_t context, uint64_t token, uint32_t index, int32_t out[3]);
 } KatzeModelHost;
 
 /* toggle_fullscreen, minimize and confirm_close are required. Write the

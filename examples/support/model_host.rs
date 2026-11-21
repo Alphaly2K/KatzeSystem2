@@ -263,6 +263,19 @@ impl Player {
 }
 
 impl ModelPlayer for Player {
+    fn attribute(&mut self, index: u32) -> Result<Option<[i32; 3]>> {
+        self.sync_configuration()?;
+        if self.capabilities & ACTION_CONTROL == 0 || !self.request_words(b'G', &[4, index])? {
+            return Ok(None);
+        }
+        let mut bytes = [0; 12];
+        self.output.read_exact(&mut bytes).map_err(host_error)?;
+        Ok(Some(std::array::from_fn(|component| {
+            let start = component * 4;
+            i32::from_le_bytes(bytes[start..start + 4].try_into().unwrap())
+        })))
+    }
+
     fn start_action(&mut self, name: &[u8]) -> Result<()> {
         self.sync_configuration()?;
         if self.capabilities & ACTION_CONTROL != 0 {

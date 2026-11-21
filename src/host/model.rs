@@ -83,6 +83,11 @@ pub trait ModelServices {
 pub const MAX_BODY_OPTIONS_BYTES: usize = 0x2ff;
 
 pub trait ModelPlayer {
+    /// Query three signed components from the current model's attribute table.
+    fn attribute(&mut self, _index: u32) -> Result<Option<[i32; 3]>> {
+        Ok(None)
+    }
+
     /// Start the named model action. The name uses the script encoding.
     fn start_action(&mut self, _name: &[u8]) -> Result<()> {
         Ok(())

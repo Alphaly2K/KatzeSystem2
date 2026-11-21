@@ -2,7 +2,7 @@ use super::{ObjectFactory, ObjectHost};
 use crate::{
     Error, Result,
     graphics::model_plane::{
-        ACTION_ACTIVE, ADVANCE_ACTION, BUSY, CLEAR_ACTIONS, LOAD, START_ACTION,
+        ACTION_ACTIVE, ADVANCE_ACTION, ATTRIBUTE, BUSY, CLEAR_ACTIONS, LOAD, START_ACTION,
     },
     kcs::{Interpreter, NativeReturn, format_string},
     read,
@@ -48,6 +48,31 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
             909 if arguments.len() == 4 => Ok(NativeReturn::Value(
                 self.command_target(target, BUSY, [0; 3])?,
             )),
+            910 if arguments.len() == 20 => {
+                let mut values = [0; 12];
+                let index = read::u32_at(arguments, 4)?;
+                let destinations = [
+                    read::u32_at(arguments, 8)?,
+                    read::u32_at(arguments, 12)?,
+                    read::u32_at(arguments, 16)?,
+                ];
+                for destination in destinations {
+                    vm.read(destination, 4)?;
+                }
+                self.command_target_with_buffers(
+                    target,
+                    ATTRIBUTE,
+                    [index, 0, 0],
+                    &mut CommandBuffers {
+                        data1: Some(&mut values),
+                        ..Default::default()
+                    },
+                )?;
+                for (destination, word) in destinations.into_iter().zip(values.chunks_exact(4)) {
+                    vm.write(destination, word)?;
+                }
+                Ok(NativeReturn::Continue)
+            }
             1027 if arguments.len() == 8 => {
                 let mut name = format_string(vm, read::u32_at(arguments, 4)?, 0)?;
                 self.command_target_with_buffers(

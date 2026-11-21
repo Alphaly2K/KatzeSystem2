@@ -88,6 +88,10 @@ struct Player {
 }
 
 impl ModelPlayer for Player {
+    fn attribute(&mut self, index: u32) -> Result<Option<[i32; 3]>> {
+        Ok((index == 7).then_some([-11, 22, 33]))
+    }
+
     fn start_action(&mut self, name: &[u8]) -> Result<()> {
         self.events
             .borrow_mut()
@@ -856,6 +860,13 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
     instruction(0x25, &[(0x13, 0)]);
     instruction(0x2b, &[(3, 1028), (3, 4)]);
     instruction(0x26, &[(3, 12)]);
+    for (index, at) in [(7, 16), (8, 28)] {
+        instruction(0x25, &[(0x13, 0)]);
+        for word in [index, at, at + 4, at + 8] {
+            instruction(0x25, &[(3, word)]);
+        }
+        instruction(0x2b, &[(3, 910), (3, 20)]);
+    }
     for action in [1047, 1048] {
         instruction(0x25, &[(0x13, 0)]);
         instruction(0x2b, &[(3, action), (3, 4)]);
@@ -889,6 +900,11 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
     assert_eq!(runtime.tree().node(id).unwrap().kind, kind::MODEL_PLANE);
     assert_eq!(vm.read(4, 8)?, &[0; 8]);
     assert_eq!(vm.read(12, 4)?, &1u32.to_le_bytes());
+    assert_eq!(
+        vm.read(16, 12)?,
+        [-11i32, 22, 33].map(i32::to_le_bytes).as_flattened()
+    );
+    assert_eq!(vm.read(28, 12)?, &[0; 12]);
     assert_eq!(
         &events.borrow()[..6],
         &[

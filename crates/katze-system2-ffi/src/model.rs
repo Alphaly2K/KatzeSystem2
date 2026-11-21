@@ -68,6 +68,7 @@ pub struct ModelHostCallbacks {
     advance_action: Option<ActionControl>,
     start_action: Option<unsafe extern "C" fn(u64, u64, Bytes) -> Status>,
     action_active: Option<ActionControl>,
+    attribute: Option<unsafe extern "C" fn(u64, u64, u32, *mut i32) -> Status>,
 }
 
 #[derive(Clone, Copy)]
@@ -194,6 +195,22 @@ struct Player {
 }
 
 impl ModelPlayer for Player {
+    fn attribute(&mut self, index: u32) -> Result<Option<[i32; 3]>> {
+        let Some(callback) = self.services.callbacks.attribute else {
+            return Ok(None);
+        };
+        let mut values = [0; 3];
+        let status = unsafe {
+            callback(
+                self.services.callbacks.context,
+                self.token,
+                index,
+                values.as_mut_ptr(),
+            )
+        };
+        Ok(available(status, "query attribute")?.then_some(values))
+    }
+
     fn start_action(&mut self, name: &[u8]) -> Result<()> {
         if let Some(callback) = self.services.callbacks.start_action {
             available(

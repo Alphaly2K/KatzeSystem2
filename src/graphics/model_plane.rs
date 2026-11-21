@@ -9,6 +9,7 @@ use crate::{
 
 pub(crate) const LOAD: u32 = 533;
 pub(crate) const BUSY: u32 = 537;
+pub(crate) const ATTRIBUTE: u32 = 538;
 pub(crate) const CLEAR_ACTIONS: u32 = 559;
 pub(crate) const START_ACTION: u32 = 560;
 pub(crate) const ADVANCE_ACTION: u32 = 561;
@@ -141,6 +142,20 @@ impl TaskObject for ModelPlane {
                     host.open_model(selection, command.data[0] != 0)?
                 };
                 self.draw_frame(host, None)?;
+            }
+            ATTRIBUTE => {
+                let bytes = buffers
+                    .data1
+                    .as_deref_mut()
+                    .and_then(|bytes| bytes.get_mut(..12))
+                    .ok_or_else(|| Error::new(0, "模型属性输出缓冲区不足"))?;
+                let values = match &mut self.player {
+                    Some(player) => player.attribute(command.data[0])?.unwrap_or_default(),
+                    None => [0; 3],
+                };
+                for (word, value) in bytes.chunks_exact_mut(4).zip(values) {
+                    word.copy_from_slice(&value.to_le_bytes());
+                }
             }
             START_ACTION => {
                 if let Some(player) = &mut self.player {
