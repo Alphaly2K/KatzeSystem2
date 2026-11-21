@@ -29,6 +29,7 @@ const EFFECTS_ACTIVE: u8 = 8;
 const DEFAULT_BODY_OPTIONS: u8 = 16;
 const CONFIGURATION: u8 = 32;
 const LOAD_TRANSITIONS: u8 = 64;
+const ACTION_CONTROL: u8 = 128;
 
 #[derive(Default)]
 struct Configuration {
@@ -231,6 +232,17 @@ impl Player {
         Ok(())
     }
 
+    fn update_action(&mut self, action: u32) -> Result<()> {
+        self.sync_configuration()?;
+        if self.capabilities & ACTION_CONTROL != 0 {
+            if !self.request_words(b'G', &[action])? {
+                return Err(Error::new(0, "Model host rejected action control"));
+            }
+            self.last_frame = None;
+        }
+        Ok(())
+    }
+
     fn request_words(&mut self, tag: u8, words: &[u32]) -> Result<bool> {
         self.input.write_all(&[tag]).map_err(host_error)?;
         for word in words {
@@ -251,6 +263,14 @@ impl Player {
 }
 
 impl ModelPlayer for Player {
+    fn clear_actions(&mut self) -> Result<()> {
+        self.update_action(0)
+    }
+
+    fn advance_action(&mut self) -> Result<()> {
+        self.update_action(1)
+    }
+
     fn set_options(&mut self, options: &[u8]) -> Result<bool> {
         self.sync_configuration()?;
         self.input.write_all(b"O").map_err(host_error)?;

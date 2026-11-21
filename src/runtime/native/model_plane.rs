@@ -1,7 +1,7 @@
 use super::{ObjectFactory, ObjectHost};
 use crate::{
     Error, Result,
-    graphics::model_plane::{BUSY, LOAD},
+    graphics::model_plane::{ADVANCE_ACTION, BUSY, CLEAR_ACTIONS, LOAD},
     kcs::{Interpreter, NativeReturn, format_string},
     read,
     runtime::kind,
@@ -22,10 +22,10 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                 .is_some_and(|node| node.kind == kind::MODEL_PLANE)
                 && self.require_reachable(id)
         }) else {
-            return Ok(if index == 906 {
-                NativeReturn::Continue
-            } else {
+            return Ok(if index == 909 {
                 NativeReturn::Value(0)
+            } else {
+                NativeReturn::Continue
             });
         };
         match index {
@@ -46,6 +46,15 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
             909 if arguments.len() == 4 => Ok(NativeReturn::Value(
                 self.command_target(target, BUSY, [0; 3])?,
             )),
+            1047 | 1048 if arguments.len() == 4 => {
+                let code = if index == 1047 {
+                    ADVANCE_ACTION
+                } else {
+                    CLEAR_ACTIONS
+                };
+                self.command_target(target, code, [0; 3])?;
+                Ok(NativeReturn::Continue)
+            }
             _ => Err(Error::new(vm.pc, "KCS native 参数字节数不匹配")),
         }
     }

@@ -16,6 +16,8 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 enum Event {
     Open(Vec<u8>),
     ReadModel,
+    AdvanceAction,
+    ClearActions,
     Options(Vec<u8>),
     BodyOptions(Vec<u8>),
     EffectsMode(u32),
@@ -84,6 +86,16 @@ struct Player {
 }
 
 impl ModelPlayer for Player {
+    fn advance_action(&mut self) -> Result<()> {
+        self.events.borrow_mut().push(Event::AdvanceAction);
+        Ok(())
+    }
+
+    fn clear_actions(&mut self) -> Result<()> {
+        self.events.borrow_mut().push(Event::ClearActions);
+        Ok(())
+    }
+
     fn set_options(&mut self, options: &[u8]) -> Result<bool> {
         self.events
             .borrow_mut()
@@ -823,6 +835,10 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
     instruction(0x25, &[(0x13, 0)]);
     instruction(0x2b, &[(3, 909), (3, 4)]);
     instruction(0x26, &[(3, 4)]);
+    for action in [1047, 1048] {
+        instruction(0x25, &[(0x13, 0)]);
+        instruction(0x2b, &[(3, action), (3, 4)]);
+    }
     instruction(0x3b, &[]);
     let mut memory = vec![0; 128];
     memory[64..69].copy_from_slice(b"model");
@@ -851,8 +867,13 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
     assert_eq!(runtime.tree().node(id).unwrap().kind, kind::MODEL_PLANE);
     assert_eq!(vm.read(4, 4)?, &[0; 4]);
     assert_eq!(
-        &events.borrow()[..2],
-        &[Event::ReadModel, Event::Open(b"model,1,0,5".to_vec())]
+        &events.borrow()[..4],
+        &[
+            Event::ReadModel,
+            Event::Open(b"model,1,0,5".to_vec()),
+            Event::AdvanceAction,
+            Event::ClearActions
+        ]
     );
     runtime.drawables_mut().set_position(id, [10., 20., 0.]);
     runtime.host_mut().system_time_ms = 23;

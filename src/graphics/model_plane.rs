@@ -9,6 +9,8 @@ use crate::{
 
 pub(crate) const LOAD: u32 = 533;
 pub(crate) const BUSY: u32 = 537;
+pub(crate) const CLEAR_ACTIONS: u32 = 559;
+pub(crate) const ADVANCE_ACTION: u32 = 561;
 
 pub(super) struct ModelPlane {
     plane: PlaneObject,
@@ -137,6 +139,15 @@ impl TaskObject for ModelPlane {
                     host.open_model(selection, command.data[0] != 0)?
                 };
                 self.draw_frame(host, None)?;
+            }
+            CLEAR_ACTIONS | ADVANCE_ACTION => {
+                if let Some(player) = &mut self.player {
+                    if command.code == CLEAR_ACTIONS {
+                        player.clear_actions()?;
+                    } else {
+                        player.advance_action()?;
+                    }
+                }
             }
             BUSY => {
                 *output = match &mut self.player {

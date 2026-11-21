@@ -320,6 +320,8 @@ typedef struct KatzeModelHost {
                                int32_t value);
     KatzeStatus (*reset_settings)(uint64_t context);
     KatzeStatus (*reset_view)(uint64_t context, uint32_t width, uint32_t height);
+    KatzeStatus (*clear_actions)(uint64_t context, uint64_t token);
+    KatzeStatus (*advance_action)(uint64_t context, uint64_t token);
 } KatzeModelHost;
 
 /* toggle_fullscreen, minimize and confirm_close are required. Write the

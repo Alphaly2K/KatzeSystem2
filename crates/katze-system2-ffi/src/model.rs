@@ -42,6 +42,7 @@ type DefaultBodyOptions = unsafe extern "C" fn(u64, u64, *mut Bytes) -> Status;
 type GetSetting = unsafe extern "C" fn(u64, u32, Bytes, *mut i32) -> Status;
 type SetSetting = unsafe extern "C" fn(u64, u32, Bytes, i32) -> Status;
 type ResetSettings = unsafe extern "C" fn(u64) -> Status;
+type ActionControl = unsafe extern "C" fn(u64, u64) -> Status;
 type ResetView = unsafe extern "C" fn(u64, u32, u32) -> Status;
 
 #[repr(C)]
@@ -63,6 +64,8 @@ pub struct ModelHostCallbacks {
     set_setting: Option<SetSetting>,
     reset_settings: Option<ResetSettings>,
     reset_view: Option<ResetView>,
+    clear_actions: Option<ActionControl>,
+    advance_action: Option<ActionControl>,
 }
 
 #[derive(Clone, Copy)]
@@ -189,6 +192,26 @@ struct Player {
 }
 
 impl ModelPlayer for Player {
+    fn clear_actions(&mut self) -> Result<()> {
+        if let Some(callback) = self.services.callbacks.clear_actions {
+            available(
+                unsafe { callback(self.services.callbacks.context, self.token) },
+                "clear actions",
+            )?;
+        }
+        Ok(())
+    }
+
+    fn advance_action(&mut self) -> Result<()> {
+        if let Some(callback) = self.services.callbacks.advance_action {
+            available(
+                unsafe { callback(self.services.callbacks.context, self.token) },
+                "advance action",
+            )?;
+        }
+        Ok(())
+    }
+
     fn set_options(&mut self, options: &[u8]) -> Result<bool> {
         let callbacks = self.services.callbacks;
         let Some(set_options) = callbacks.set_options else {

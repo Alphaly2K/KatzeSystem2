@@ -83,6 +83,16 @@ pub trait ModelServices {
 pub const MAX_BODY_OPTIONS_BYTES: usize = 0x2ff;
 
 pub trait ModelPlayer {
+    /// Clear queued model actions.
+    fn clear_actions(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    /// Advance the current model action.
+    fn advance_action(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     /// Apply the remaining fields of a selection with the same profile, body
     /// and initial motion. Return `false` to open a new player instead.
     /// An error keeps the request pending for retry.
