@@ -1,12 +1,14 @@
 #include <fcntl.h>
 #include <io.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
 
-#define ABI_VERSION 0x00020002u
+#define ABI_2_1 0x00020001u
+#define ABI_2_2 0x00020002u
 #define MESH_WORDS 37u
 #define MAX_QUADS 262144u
 
@@ -25,6 +27,84 @@ struct Instance {
     void *services;
     uint32_t *mesh;
 };
+
+static int in_update;
+
+static uint32_t request_random(int tag) {
+    uint32_t value;
+    if (!in_update || fputc(tag, stdout) == EOF || fflush(stdout) != 0 ||
+        fread(&value, sizeof(value), 1, stdin) != 1) {
+        fputs("Could not read a particle random response\n", stderr);
+        exit(6);
+    }
+    return value;
+}
+
+static uint32_t __attribute__((thiscall)) random_integer(void *context) {
+    (void)context;
+    return request_random('I');
+}
+
+static float __attribute__((thiscall)) random_float(void *context) {
+    (void)context;
+    uint32_t bits = request_random('F');
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+static float __attribute__((thiscall)) radians(void *context, float value) {
+    (void)context;
+    return (float)((double)value * (3.14159265358979323846 / 180.0));
+}
+
+static float __attribute__((thiscall)) sine(void *context, float angle) {
+    (void)context;
+    return sinf(angle);
+}
+
+static float __attribute__((thiscall)) cosine(void *context, float angle) {
+    (void)context;
+    return cosf(angle);
+}
+
+static float __attribute__((thiscall)) arc_cosine(void *context, float value) {
+    (void)context;
+    return acosf(value);
+}
+
+static float __attribute__((thiscall)) square_root(void *context, float value) {
+    (void)context;
+    return sqrtf(value);
+}
+
+static float __attribute__((thiscall)) power(void *context, float base, float exponent) {
+    (void)context;
+    return powf(base, exponent);
+}
+
+static int32_t __attribute__((thiscall)) truncate_integer(void *context, float value) {
+    (void)context;
+    if (!(value >= -2147483648.f && value < 2147483648.f)) return INT32_MIN;
+    return (int32_t)value;
+}
+
+static double vector_length(double x, double y, double z) {
+    return sqrt(x * x + y * y + z * z);
+}
+
+static float __attribute__((thiscall)) distance(void *context, const float *a, const float *b) {
+    (void)context;
+    return (float)vector_length((double)a[0] - b[0], (double)a[1] - b[1], (double)a[2] - b[2]);
+}
+
+static void __attribute__((thiscall)) normalize(void *context, float *vector) {
+    (void)context;
+    double length = vector_length(vector[0], vector[1], vector[2]);
+    if (length != 0.0) {
+        for (size_t axis = 0; axis < 3; ++axis) vector[axis] = (float)(vector[axis] / length);
+    }
+}
 
 static float __attribute__((thiscall)) interpolate(void *context, float from, float to, float first, float last, float time) {
     (void)context;
@@ -67,7 +147,7 @@ static void reset_mesh(uint32_t *mesh, uint32_t count, float width, float height
     }
 }
 
-static int run(struct Instance *instance) {
+static int run(struct Instance *instance, int framed) {
     uint32_t config[MESH_WORDS] = {0};
     uint32_t count = 0;
     Start start = (Start)instance->vtable[1];
@@ -93,11 +173,15 @@ static int run(struct Instance *instance) {
             }
             if (config[0] != count) return 4;
             reset_mesh(instance->mesh, count, get_float(config + 3), get_float(config + 4));
+            in_update = framed;
             start(instance, config);
         } else {
             if (!instance->mesh || config[0] != count) return 4;
+            in_update = framed;
             update(instance, config, packet[0], packet[0] + packet[1]);
         }
+        in_update = 0;
+        if (framed && fputc('M', stdout) == EOF) return 5;
         if (fwrite(instance->mesh, MESH_WORDS * sizeof(*instance->mesh), count, stdout) != count ||
             fflush(stdout) != 0) return 5;
     }
@@ -117,12 +201,27 @@ int wmain(int argc, wchar_t **argv) {
     PluginConstant type = (PluginConstant)GetProcAddress(module, "GetPluginType");
     MakeInstance make = (MakeInstance)GetProcAddress(module, "MakeInstance");
     ReleaseInstance release = (ReleaseInstance)GetProcAddress(module, "ReleaseInstance");
-    if (!version || !type || !make || !release || type() != 1 || version() != ABI_VERSION) {
+    uint32_t abi = version ? version() : 0;
+    if (!type || !make || !release || type() != 1 || (abi != ABI_2_1 && abi != ABI_2_2)) {
         FreeLibrary(module);
         return announce(0) ? 0 : 3;
     }
     FARPROC services[48];
     for (size_t slot = 0; slot < 48; ++slot) services[slot] = (FARPROC)unsupported_callback;
+    int framed = abi == ABI_2_1;
+    if (framed) {
+        services[2] = (FARPROC)random_integer;
+        services[3] = (FARPROC)random_float;
+        services[4] = (FARPROC)radians;
+        services[6] = (FARPROC)sine;
+        services[7] = (FARPROC)cosine;
+        services[10] = (FARPROC)arc_cosine;
+        services[17] = (FARPROC)square_root;
+        services[18] = (FARPROC)power;
+        services[20] = (FARPROC)truncate_integer;
+        services[27] = (FARPROC)distance;
+        services[28] = (FARPROC)normalize;
+    }
     services[29] = (FARPROC)interpolate;
     FARPROC *services_object = services;
     struct Instance *instance = make(&services_object);
@@ -132,7 +231,7 @@ int wmain(int argc, wchar_t **argv) {
     }
     instance->services = &services_object;
     instance->mesh = NULL;
-    int result = announce(1) ? run(instance) : 3;
+    int result = announce(framed ? 2 : 1) ? run(instance, framed) : 3;
     uint32_t *mesh = instance->mesh;
     release(instance);
     free(mesh);

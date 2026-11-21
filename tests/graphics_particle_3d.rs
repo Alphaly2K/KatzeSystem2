@@ -466,6 +466,7 @@ fn external_particle_controls_mesh_and_wait_through_the_runtime() -> Result<()> 
             assert_eq!(context.source.unwrap().position_2d, [12., 34.]);
             assert_eq!(frame.quads[0][0].color, u32::MAX);
             frame.quads[0][0].color = 0xff00_ffff;
+            context.random.next_integer();
             self.0.borrow_mut().push(Event::Start);
             *frame.active = context.parameters[0] == 123;
             Ok(())
@@ -475,6 +476,7 @@ fn external_particle_controls_mesh_and_wait_through_the_runtime() -> Result<()> 
             context: ParticleContext<'_>,
             frame: ParticleFrame<'_>,
         ) -> Result<()> {
+            context.random.next_float();
             self.0
                 .borrow_mut()
                 .push(Event::Advance(context.elapsed, context.delta));
@@ -494,6 +496,7 @@ fn external_particle_controls_mesh_and_wait_through_the_runtime() -> Result<()> 
     }
 
     let events = Rc::new(RefCell::new(Vec::new()));
+    let mut random = katze_system2::kcs::ScriptRandom::seeded(91);
     let mut runtime = Runtime::new(
         0,
         kind::ROOT,
@@ -504,6 +507,7 @@ fn external_particle_controls_mesh_and_wait_through_the_runtime() -> Result<()> 
         },
     );
     runtime.host_mut().surface_size = [320, 180];
+    runtime.host_mut().random = random.clone();
     runtime.set_resources(Files(b"synthetic particle plugin".to_vec()));
     runtime.set_effect_services(HostEffect(events.clone()));
     let id = runtime.create(0, kind::PARTICLE_3D, b"", b"")?;
@@ -591,5 +595,16 @@ fn external_particle_controls_mesh_and_wait_through_the_runtime() -> Result<()> 
             Event::Drop
         ]
     );
+    for _ in 0..3 {
+        random.next_integer();
+    }
+    for _ in 0..2 {
+        random.next_float();
+    }
+    assert_eq!(
+        runtime.host_mut().random.next_integer(),
+        random.next_integer()
+    );
+    assert_eq!(runtime.host_mut().random.next_float(), random.next_float());
     Ok(())
 }

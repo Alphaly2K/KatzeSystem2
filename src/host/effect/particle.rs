@@ -1,5 +1,5 @@
 use crate::Result;
-use crate::host::graphics::TextureAddress;
+use crate::{host::graphics::TextureAddress, kcs::ScriptRandom};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ParticleVertex {
@@ -40,6 +40,8 @@ pub struct ParticleContext<'a> {
     /// Logical ticks since the previous update. This is zero on start and one
     /// on the first update.
     pub delta: u32,
+    /// The same integer and floating-point streams used by game scripts.
+    pub random: &'a mut ScriptRandom,
 }
 
 /// Mesh storage owned by the runtime. All three slices have the same length.

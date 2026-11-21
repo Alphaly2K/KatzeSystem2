@@ -319,7 +319,7 @@ impl ParticleRunner {
                 host.elapsed = 0;
                 prepare_external_frame(host, services)?;
                 host.active = true;
-                let (context, frame) = external_frame(host, *texture_size, 0);
+                let (context, frame) = external_frame(host, *texture_size, 0, services.random());
                 let result = player.start(context, frame);
                 if result.is_err() {
                     host.active = false;
@@ -444,7 +444,8 @@ impl ParticleRunner {
                     host.elapsed = host.elapsed.wrapping_add(delta);
                 }
                 *previous_tick = Some(now);
-                let (context, frame) = external_frame(host, *texture_size, delta);
+                let (context, frame) =
+                    external_frame(host, *texture_size, delta, services.random());
                 player.advance(context, frame)?;
                 Ok(true)
             }
@@ -822,11 +823,12 @@ fn prepare_external_frame(particles: &mut ParticleHost, services: &mut dyn Host)
     Ok(())
 }
 
-fn external_frame(
-    particles: &mut ParticleHost,
+fn external_frame<'a>(
+    particles: &'a mut ParticleHost,
     texture_size: [f32; 2],
     delta: u32,
-) -> (ParticleContext<'_>, ParticleFrame<'_>) {
+    random: Option<&'a mut ScriptRandom>,
+) -> (ParticleContext<'a>, ParticleFrame<'a>) {
     let context = ParticleContext {
         parameters: &particles.parameters,
         surface_size: particles.surface_size,
@@ -836,6 +838,7 @@ fn external_frame(
         source: particles.source,
         elapsed: particles.elapsed,
         delta,
+        random: random.unwrap_or(&mut particles.random),
     };
     let frame = ParticleFrame {
         quads: &mut particles.quads,

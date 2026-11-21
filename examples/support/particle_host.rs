@@ -54,12 +54,16 @@ impl EffectServices for ParticleHost {
             input,
             output,
             mesh: Vec::new(),
+            framed: false,
         };
         let mut status = [0];
         player.output.read_exact(&mut status).map_err(host_error)?;
         match status[0] {
             0 => Ok(None),
-            1 => Ok(Some(Box::new(player))),
+            1 | 2 => {
+                player.framed = status[0] == 2;
+                Ok(Some(Box::new(player)))
+            }
             _ => Err(Error::new(0, "Invalid particle host response")),
         }
     }
@@ -70,6 +74,7 @@ struct Player {
     input: ChildStdin,
     output: ChildStdout,
     mesh: Vec<u8>,
+    framed: bool,
 }
 
 impl Player {
@@ -98,6 +103,21 @@ impl Player {
             bytes.copy_from_slice(&word.to_le_bytes());
         }
         self.input.write_all(&packet).map_err(host_error)?;
+        if self.framed {
+            loop {
+                let mut tag = [0];
+                self.output.read_exact(&mut tag).map_err(host_error)?;
+                let value = match tag[0] {
+                    b'I' => context.random.next_integer(),
+                    b'F' => context.random.next_float().to_bits(),
+                    b'M' => break,
+                    _ => return Err(Error::new(0, "Invalid particle host update response")),
+                };
+                self.input
+                    .write_all(&value.to_le_bytes())
+                    .map_err(host_error)?;
+            }
+        }
         self.mesh.resize(count * MESH_BYTES, 0);
         self.output.read_exact(&mut self.mesh).map_err(host_error)?;
         for (quad, bytes) in frame
