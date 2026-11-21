@@ -103,6 +103,7 @@ pub mod kind {
     pub const RENDER_FMOSAIC: u32 = 51;
     pub const RENDER_WBREAK: u32 = 52;
     pub const QUIZ_DEBUG: u32 = 53;
+    pub const MODEL_PLANE: u32 = 54;
     pub const PFLIP: u32 = 57;
     pub const CFLIP: u32 = 58;
     pub const PLATFORM_PLUGIN: u32 = 59;

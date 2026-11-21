@@ -38,6 +38,7 @@ mod echo;
 mod vertex_wave;
 mod wave_task;
 pub use wave_task::WaveObject;
+pub(crate) mod model_plane;
 mod plane;
 mod rwipe;
 mod rwipe_task;

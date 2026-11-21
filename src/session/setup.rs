@@ -172,7 +172,7 @@ impl GameSetup {
         self.0.set_effect_services(services);
     }
 
-    /// Install optional model playback for FES character planes.
+    /// Install optional playback for character model planes.
     pub fn set_model_services(
         &mut self,
         services: impl crate::host::model::ModelServices + 'static,

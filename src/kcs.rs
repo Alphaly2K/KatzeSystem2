@@ -529,6 +529,13 @@ pub trait Host {
         None
     }
 
+    fn open_model(
+        &mut self,
+        _selection: &[u8],
+    ) -> Result<Option<Box<dyn crate::host::model::ModelPlayer>>> {
+        Ok(None)
+    }
+
     fn speech_synthesizer(&mut self) -> Option<&mut dyn crate::host::audio::SpeechSynthesizer> {
         None
     }

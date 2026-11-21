@@ -87,7 +87,6 @@ impl<F: ObjectFactory> Store<'_, F> {
         let ObjectState::ModelPlane(state) = &mut objects.get_mut(handle).unwrap().state else {
             unreachable!()
         };
-        let drawables = self.resources.compositor.drawables_mut();
         if let Some(selection) = state.pending_selection.as_deref() {
             let reused = match (
                 ModelSelection::parse(&state.selection),
@@ -106,14 +105,8 @@ impl<F: ObjectFactory> Store<'_, F> {
             if !reused {
                 let player = if selection.is_empty() {
                     None
-                } else if let Some(services) = self.resources.model_services.as_mut() {
-                    if let Some(resources) = self.resources.services.as_deref_mut() {
-                        services.open_with_resources(selection, resources)?
-                    } else {
-                        services.open(selection)?
-                    }
                 } else {
-                    None
+                    self.resources.open_model(selection)?
                 };
                 if let Some(player) = player {
                     self.resources.model_players.insert(handle, player);
@@ -122,7 +115,7 @@ impl<F: ObjectFactory> Store<'_, F> {
                     state.host_tone = false;
                 } else {
                     self.resources.model_players.remove(&handle);
-                    drawables.remove(handle);
+                    self.resources.compositor.drawables_mut().remove(handle);
                 }
             }
             state.selection = state.pending_selection.take().unwrap();
@@ -158,6 +151,7 @@ impl<F: ObjectFactory> Store<'_, F> {
             state.applied_tone = state.tone;
         }
         state.effects_active = player.effects_active(self.host.system_time_ms)?;
+        let drawables = self.resources.compositor.drawables_mut();
         if state.plane.display == 0 {
             drawables.set_display(handle, 0);
             return Ok(());

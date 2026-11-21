@@ -1,0 +1,181 @@
+use super::{Drawable, Drawables, PlaneObject};
+use crate::{
+    Error, Result,
+    host::model::{ModelFrame, ModelPlayer},
+    kcs::{Host, Interpreter},
+    runtime::TaskObject,
+    task::{Command, CommandBuffers, CommandOutcome, Control, TaskClock},
+};
+
+pub(crate) const LOAD: u32 = 533;
+pub(crate) const BUSY: u32 = 537;
+
+pub(super) struct ModelPlane {
+    plane: PlaneObject,
+    player: Option<Box<dyn ModelPlayer>>,
+}
+
+impl ModelPlane {
+    pub(super) fn new(id: u32) -> Self {
+        Self {
+            plane: PlaneObject::new(id),
+            player: None,
+        }
+    }
+
+    fn draw_frame(&self, host: &mut dyn Host, frame: Option<ModelFrame>) -> Result<()> {
+        let drawables = host
+            .drawables()
+            .ok_or_else(|| Error::new(0, "宿主未提供模型绘图对象服务"))?;
+        let Some(drawable) = drawables.entries.get_mut(&self.plane.id()) else {
+            return Ok(());
+        };
+        if let Some(frame) = frame {
+            let [x, y] = frame.origin.map(|coordinate| coordinate as f32);
+            let [width, height] = frame.pixels.size().map(|axis| axis as f32);
+            if drawable.bounds() != [[x, y, 0.], [x + width, y + height, 0.]]
+                || drawable.image_texture.is_none()
+            {
+                let shape = Drawable::image_rectangle([x, y, 0.], [width, height]);
+                drawable.triangles = shape.triangles;
+                drawable.bounds = shape.bounds;
+                drawable.image_texture = shape.image_texture;
+                drawable.canvas_source = None;
+                drawable.canvas_triangles = None;
+            }
+            drawable.set_image(Some(frame.pixels));
+        } else {
+            drawable.set_image(None);
+        }
+        Ok(())
+    }
+}
+
+impl TaskObject for ModelPlane {
+    fn control(&self) -> &Control {
+        self.plane.control()
+    }
+
+    fn clock(&self) -> &TaskClock {
+        self.plane.clock()
+    }
+
+    fn state(&mut self) -> (&mut Control, &mut TaskClock) {
+        self.plane.state()
+    }
+
+    fn interpreter(&self) -> Option<&Interpreter> {
+        None
+    }
+
+    fn interpreter_mut(&mut self) -> Option<&mut Interpreter> {
+        None
+    }
+
+    fn set_creation_context(&mut self, context: &[u8]) -> Result<()> {
+        self.plane.set_creation_context(context)
+    }
+
+    fn register_graphics(&mut self, drawables: &mut Drawables) -> Result<()> {
+        let mut drawable = Drawable::image_rectangle([0.; 3], [0.; 2]);
+        drawable.display = 1;
+        drawables.insert(self.plane.id(), drawable)?;
+        Ok(())
+    }
+
+    fn update_body(&mut self, host: &mut dyn Host, increment: u32, budget: usize) -> Result<bool> {
+        if !self.plane.update_body(host, increment, budget)? {
+            return Ok(false);
+        }
+        if let Some(player) = &mut self.player {
+            let frame = player.frame(host.system_time_ms())?;
+            self.draw_frame(host, frame)?;
+        }
+        Ok(true)
+    }
+
+    fn dispatch_command(
+        &mut self,
+        kind: u32,
+        command: &Command,
+        output: &mut u32,
+        host: &mut dyn Host,
+        budget: usize,
+    ) -> Result<CommandOutcome> {
+        self.dispatch_command_with_buffers(
+            kind,
+            command,
+            &mut CommandBuffers::default(),
+            output,
+            host,
+            budget,
+        )
+    }
+
+    fn dispatch_command_with_buffers(
+        &mut self,
+        kind: u32,
+        command: &Command,
+        buffers: &mut CommandBuffers<'_>,
+        output: &mut u32,
+        host: &mut dyn Host,
+        budget: usize,
+    ) -> Result<CommandOutcome> {
+        if self.control().deletion_requested != 0 {
+            return Ok(CommandOutcome::finished(false));
+        }
+        match command.code {
+            LOAD => {
+                let selection = buffers
+                    .data1
+                    .as_deref()
+                    .map(crate::resource::terminated)
+                    .ok_or_else(|| Error::new(0, "缺少模型选择参数"))?;
+                self.player = if selection.is_empty() {
+                    None
+                } else {
+                    host.open_model(selection)?
+                };
+                self.draw_frame(host, None)?;
+            }
+            BUSY => {
+                *output = match &mut self.player {
+                    Some(player) => player.effects_active(host.system_time_ms())? as u32,
+                    None => 0,
+                };
+            }
+            _ => {
+                return self
+                    .plane
+                    .dispatch_command_with_buffers(kind, command, buffers, output, host, budget);
+            }
+        }
+        Ok(CommandOutcome::finished(false))
+    }
+
+    fn enqueue_message(&mut self, message: [u32; 4]) -> Result<()> {
+        self.plane.enqueue_message(message)
+    }
+
+    fn dispatch_message(
+        &mut self,
+        message: &mut [u32; 4],
+        output: &mut u32,
+        host: &mut dyn Host,
+        budget: usize,
+    ) -> Result<bool> {
+        self.plane.dispatch_message(message, output, host, budget)
+    }
+
+    fn request_delete(&mut self, host: &mut dyn Host, budget: usize) -> Result<bool> {
+        self.plane.request_delete(host, budget)
+    }
+
+    fn prepare_release(&mut self, host: &mut dyn Host, budget: usize) -> Result<bool> {
+        if !self.plane.prepare_release(host, budget)? {
+            return Ok(false);
+        }
+        self.player = None;
+        Ok(true)
+    }
+}

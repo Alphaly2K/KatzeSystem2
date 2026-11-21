@@ -256,6 +256,7 @@ pub(crate) enum RuntimeHandler {
     Graphics,
     Task,
     MediaRecord,
+    ModelPlane,
     StateRecord,
     Resource,
     ImageAnimation,
@@ -266,6 +267,7 @@ pub(crate) enum RuntimeHandler {
 
 pub(crate) fn runtime(index: u32) -> RuntimeHandler {
     match canonical(index) {
+        906 | 909 => RuntimeHandler::ModelPlane,
         1009 => RuntimeHandler::ImageExport,
         430 | 624 => RuntimeHandler::ImageAnimation,
         703 | 704 | 706 | 709 => RuntimeHandler::ImagePack,

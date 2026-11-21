@@ -69,7 +69,7 @@ impl<F: ObjectFactory> Runtime<F> {
         self.resources.movie_decoder_factory = Some(std::sync::Arc::new(factory));
     }
 
-    /// Install the service for subsequent FES character model selections.
+    /// Install the service for subsequent character model selections.
     pub fn set_model_services(
         &mut self,
         services: impl crate::host::model::ModelServices + 'static,

@@ -5,6 +5,7 @@ use crate::kcs::{
     runtime_native_handler,
 };
 
+mod model_plane;
 mod storage;
 mod tables;
 mod task;
@@ -80,6 +81,7 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
             RuntimeHandler::PointerPosition => self.pointer_position_native(index, arguments, vm),
             RuntimeHandler::Graphics => self.graphics_native(index, arguments, vm),
             RuntimeHandler::Task => self.task_native(index, arguments, vm),
+            RuntimeHandler::ModelPlane => self.model_plane_native(index, arguments, vm),
             RuntimeHandler::MediaRecord => self.media_record_native(index, arguments, vm),
             RuntimeHandler::StateRecord => self.state_record_native(index, arguments, vm),
             RuntimeHandler::Resource => {

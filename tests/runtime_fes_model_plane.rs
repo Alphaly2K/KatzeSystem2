@@ -774,3 +774,102 @@ wait 10
     }
     Ok(())
 }
+
+#[test]
+fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
+    use katze_system2::{
+        graphics::GraphicsFactory,
+        kcs::Program as Kcs,
+        runtime::{KcsFactory, ProgramLoader},
+        task::Command,
+    };
+    struct Entry(Kcs);
+    impl ProgramLoader for Entry {
+        fn load(&mut self, _: &[u8]) -> Result<Option<Kcs>> {
+            Ok(Some(self.0.clone()))
+        }
+    }
+
+    let mut code = Vec::new();
+    let mut instruction = |op, operands: &[(u8, u32)]| {
+        code.push(op);
+        for &(flags, value) in operands {
+            code.push(flags);
+            code.extend(value.to_le_bytes());
+        }
+    };
+    instruction(0x25, &[(3, kind::MODEL_PLANE)]);
+    instruction(0x25, &[(3, 0)]);
+    instruction(0x25, &[(3, 64)]);
+    instruction(0x2b, &[(3, 66), (3, 12)]);
+    instruction(0x26, &[(3, 0)]);
+    instruction(0x25, &[(0x13, 0)]);
+    instruction(0x25, &[(3, 80)]);
+    instruction(0x25, &[(3, 0)]);
+    instruction(0x2b, &[(3, 906), (3, 12)]);
+    instruction(0x25, &[(0x13, 0)]);
+    instruction(0x2b, &[(3, 909), (3, 4)]);
+    instruction(0x26, &[(3, 4)]);
+    instruction(0x3b, &[]);
+    let mut memory = vec![0; 128];
+    memory[64..69].copy_from_slice(b"model");
+    memory[80..91].copy_from_slice(b"model,1,0,5");
+    let program = Kcs::from_code(&code, memory, 128)?;
+
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let mut runtime = Runtime::new(
+        0,
+        kind::ROOT,
+        Box::new(BaseObject::new()),
+        State::new(0),
+        GraphicsFactory {
+            fallback: KcsFactory::new(Entry(program)),
+        },
+    );
+    runtime.set_model_services(Models {
+        events: events.clone(),
+        apply_options: true,
+    });
+    runtime.set_resources(Resources);
+    let entry = runtime.create(0, kind::ORDINARY, b"entry", b"")?;
+    runtime.update(1, 1)?;
+    let vm = runtime.object(entry).unwrap().interpreter().unwrap();
+    let id = u32::from_le_bytes(vm.read(0, 4)?.try_into().unwrap());
+    assert_eq!(runtime.tree().node(id).unwrap().kind, kind::MODEL_PLANE);
+    assert_eq!(vm.read(4, 4)?, &[0; 4]);
+    assert_eq!(
+        &events.borrow()[..2],
+        &[Event::ReadModel, Event::Open(b"model,1,0,5".to_vec())]
+    );
+    runtime.drawables_mut().set_position(id, [10., 20., 0.]);
+    runtime.host_mut().system_time_ms = 23;
+    runtime.update(2, 1)?;
+    let drawable = runtime.drawables().get(id).unwrap();
+    assert_eq!(drawable.bounds(), [[-2., -3., 0.], [6., 9., 0.]]);
+    assert_eq!(drawable.transform().position(), [10., 20., 0.]);
+    assert!(events.borrow().contains(&Event::Frame(23)));
+    runtime.drawing_mut().target = Some(RenderTarget::new([64; 2])?);
+    runtime.drawing_mut().enabled = true;
+    let mut output = RenderTarget::new([64; 2])?;
+    assert!(runtime.render_frame(
+        &mut output,
+        &Projection::default(),
+        *Transform::default().matrix(),
+        TextureFilter::Point,
+    )?);
+    assert_eq!(output.pixel(8, 17), Some(0xff40_2010));
+
+    runtime.dispatch_command(
+        0,
+        Command {
+            target: id,
+            sender: 0,
+            code: 3,
+            data: [0; 3],
+        },
+    )?;
+    runtime.update(3, 1)?;
+    assert!(runtime.drawables().get(id).is_none());
+    assert_eq!(events.borrow().last(), Some(&Event::Drop));
+    Ok(())
+}
