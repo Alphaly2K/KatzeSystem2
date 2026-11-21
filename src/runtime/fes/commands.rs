@@ -3,6 +3,7 @@ use crate::{Error, Result, expression::State, fes};
 
 enum Command {
     Display(i32),
+    BlendMode(u32),
     Size([i32; 2]),
     KeyPosition(i32, [i32; 2]),
     CoordinateMode(i32),
@@ -48,6 +49,7 @@ impl Objects {
         if !matches!(
             name,
             b"disp"
+                | b"bmode"
                 | b"size"
                 | b"keypos"
                 | b"coordmode"
@@ -265,6 +267,7 @@ impl Objects {
         };
         let command = match name {
             b"disp" => Command::Display(i32::from(number(2, 1)? != 0)),
+            b"bmode" => Command::BlendMode(number(2, 0)? as u32),
             b"refcap" => Command::Capture([number(2, 0)? as u32, number(3, 45000)? as u32]),
             b"m2enable_eff" => Command::ModelEffects(number(2, 1)? as u32),
             b"m2body" => Command::ModelBody(args.get(2).cloned()),
@@ -376,6 +379,17 @@ impl Objects {
                     } else if let Some(slider) = object.state.control_mut() {
                         slider.set_display(*value);
                         dirty = true;
+                    }
+                }
+                Command::BlendMode(value) => {
+                    let plane = match &mut object.state {
+                        ObjectState::CPlane(state) => state.as_mut(),
+                        ObjectState::Plane(state) => &mut state.base,
+                        _ => return Ok(false),
+                    };
+                    if plane.blend_mode != *value {
+                        plane.blend_mode = *value;
+                        plane.dirty = true;
                     }
                 }
                 Command::Size(size) => {

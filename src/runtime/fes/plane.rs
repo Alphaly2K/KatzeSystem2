@@ -212,6 +212,9 @@ impl<F: ObjectFactory> Store<'_, F> {
                     .collect::<Vec<_>>();
                 self.fes_command(owner, task, 51, [0, 0, 1], Some(&mut bytes))?;
             }
+            if !state.dirty && state.blend_mode != 0 {
+                self.fes_command(owner, task, 81, [0, state.blend_mode, 1], None)?;
+            }
             state.rebuild = false;
         }
         self.update_fes_plane_properties(owner, objects, handle, task)
@@ -323,7 +326,7 @@ impl<F: ObjectFactory> Store<'_, F> {
             self.fes_command(owner, task, code, data, None)?;
         }
         if !matches!(object.state, ObjectState::String(_)) {
-            self.fes_command(owner, task, 81, [0, 0, 1], None)?;
+            self.fes_command(owner, task, 81, [0, state.blend_mode, 1], None)?;
         }
         objects
             .get_mut(handle)

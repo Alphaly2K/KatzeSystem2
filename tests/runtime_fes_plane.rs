@@ -824,3 +824,23 @@ fn viewport_metadata_is_gated_by_size2_and_ordinary_position_commands_are_ignore
         .unwrap();
     assert_eq!(state(&objects), ([2., 4.], [0, 0], true, false, false));
 }
+
+#[test]
+fn plane_blend_mode_is_applied_and_survives_rebuilding_the_drawable() -> Result<()> {
+    let source = b"#DEFINE\nCPLANE overlay\n#OBJECT SIZE COLOR DISP\noverlay 2,2 0xff112233 1\n#START\noverlay bmode 1\nwait 99\n#_FES_SLEEP_\noverlay size 3 3\n";
+    let (mut runtime, _) = setup();
+    let mut scene = katze_system2::runtime::fes::Scene::new(
+        fes::Program::from_text(source)?,
+        runtime.host().handle_allocator(),
+    )?;
+    assert!(runtime.update_fes_scene(0, &mut scene, 10)?);
+    let handle = scene.objects().lookup("overlay", 0).unwrap();
+    let task = scene.objects().get(handle).unwrap().task_id().unwrap();
+    assert_eq!(runtime.drawables().get(task).unwrap().blend_mode(), 1);
+    assert!(runtime.dispatch_fes_system_block(0, &mut scene, "_FES_SLEEP_")?);
+    runtime.update_fes_object(0, scene.objects_mut().unwrap(), handle)?;
+    let rebuilt = scene.objects().get(handle).unwrap().task_id().unwrap();
+    assert_ne!(task, rebuilt);
+    assert_eq!(runtime.drawables().get(rebuilt).unwrap().blend_mode(), 1);
+    Ok(())
+}

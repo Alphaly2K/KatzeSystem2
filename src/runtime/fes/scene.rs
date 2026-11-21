@@ -1858,7 +1858,14 @@ impl<F: ObjectFactory> Store<'_, F> {
                                 |name| super::read_table(self.resources, name),
                             )? && !self.fes_unknown_object_command(scene, &args, &line)?
                             {
-                                return Err(Error::new(line.offset, "FES 对象命令尚未接入"));
+                                let command = args.get(1).map(Vec::as_slice).unwrap_or_default();
+                                return Err(Error::new(
+                                    line.offset,
+                                    format!(
+                                        "FES 对象命令 {:?} 尚未接入",
+                                        String::from_utf8_lossy(command)
+                                    ),
+                                ));
                             }
                         }
                         fes::Event::Subcommand(call) => {

@@ -12,6 +12,7 @@ pub struct CPlaneState {
     pub(crate) priority: i32,
     pub(crate) display: i32,
     pub(crate) color: u32,
+    pub(crate) blend_mode: u32,
     pub(crate) creation_type: u32,
     pub(crate) extended_position: i32,
     pub(crate) viewport: ObjectReference,
@@ -34,6 +35,7 @@ impl Default for CPlaneState {
             priority: 5000,
             display: 0,
             color: u32::MAX,
+            blend_mode: 0,
             creation_type: 1,
             extended_position: 0,
             viewport: ObjectReference {
