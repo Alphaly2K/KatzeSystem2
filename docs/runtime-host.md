@@ -88,7 +88,7 @@ KATZE_PARTICLE_HOST="$PWD/particle-host.exe" cargo run --release --example runpr
 
 角色模型由 `set_model_services` 注册的宿主负责。会话已绑定资源服务时，`ModelServices::open_with_resources` 同时接收 FES 模型选择的原始字节和会话的资源解析器，可沿用同一归档、补丁和散装资源查找规则。自行管理资源的宿主可实现 `ModelServices::open`。 宿主可用 `ModelSelection::parse` 和 `ModelSelection::open` 取得主体 PSZ 的读取源、初始动作名与选中动作行的差分表名称。选择中的后续选项仍保留原始字节。主体和初始动作相同的选择可通过 `ModelPlayer::set_options` 更新参数并延续播放。返回 `false` 时会话重新打开播放器，返回错误时保留请求供重试。`host::model::ModelConfig` 解析 `m2config` 类别中的主体及动作表，保留主体别名和空动作字段。主体资源可经 `m2psb` 类别解析，`decode_psz` 按宿主指定的解压字节上限提取 PSB 数据。
 
-FES 的 `m2body` 指令通过 `ModelPlayer::set_body_options` 交给当前播放器。每次更新在取帧前最多提交一组主体选项，多次修改时提交最后一组。显式参数按 ASCII 大小写无关比较，省略参数会重发当前值。宿主返回错误时保留待提交值。`m2enable_eff` 通过 `ModelPlayer::set_effects_mode` 提交模型平面的效果值。默认值为 `1`，显式设置会保留完整 DWORD，并在播放器替换后重新应用。
+FES 的 `m2body` 指令通过 `ModelPlayer::set_body_options` 交给当前播放器。每次更新在取帧前最多提交一组主体选项，多次修改时提交最后一组。模型选择更新后，运行库从 `ModelPlayer::default_body_options` 读取并缓存默认值，直到脚本显式覆盖。显式参数按 ASCII 大小写无关比较，省略参数会重发当前缓存值。宿主返回错误时保留待提交值。`m2enable_eff` 通过 `ModelPlayer::set_effects_mode` 提交模型平面的效果值。默认值为 `1`，显式设置会保留完整 DWORD，并在播放器替换后重新应用。
 
 运行库按会话时钟向可见对象的播放实例请求透明 BGRA 帧，并把帧及锚点偏移交给合成器。偏移用平面变换前的逻辑像素表示。服务缺失或返回 `None` 时，脚本继续推进，模型平面无可见内容。删除平面或释放场景会释放播放实例。
 
@@ -98,6 +98,7 @@ FES 的 `m2body` 指令通过 `ModelPlayer::set_body_options` 交给当前播放
 |:--|:--|:--|
 |打开|`KMOD` 加版本字节 `1`，随后依次发送 PSZ、初始动作名、表情差分表、主体差分表和选择选项五个字段。|`Y` 接受，`B` 同时支持主体差分，`E` 同时支持主体差分与效果值，`N` 表示不可用。`C` 后跟一个能力字节。|
 |参数更新|`O` 加一个选项字段。|`Y` 接受，`N` 请求重新打开。|
+|主体默认值|`D`。需要能力 `0x10`。|一个主体差分键字段，使用脚本编码，最多 767 字节且不含 NUL。空字段表示没有默认差分键。|
 |主体差分|`B` 加一个主体选项字段。需要能力 `0x01` 或打开回应 `B`／`E`。|`Y` 接受，`N` 返回错误。|
 |模型效果|`E` 加 `u32` 效果值。需要能力 `0x02` 或打开回应 `E`。|`Y` 接受，`N` 返回错误。|
 |色调|`T` 加三个 `u32`，依次为 R、G、B 百分比。需要能力 `0x04`。|`Y` 由播放器应用色调，`N` 由运行库处理。返回 `N` 后输出恢复为中性色调。|
