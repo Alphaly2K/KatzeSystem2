@@ -18,6 +18,12 @@ def native(index, *args):
     return b"".join(instruction(0x25, arg) for arg in args) + instruction(0x2B, index, 4 * len(args))
 
 
+def with_file_handle(index, handle_address, *args):
+    return (b"".join(instruction(0x25, arg) for arg in args)
+            + b"\x25\x13" + words(handle_address)
+            + instruction(0x2B, index, 4 * (len(args) + 1)))
+
+
 def float_bits(value):
     return struct.unpack("<I", struct.pack("<f", value))[0]
 
@@ -36,9 +42,28 @@ code = b"".join([
     native(161, 5, 100),
     native(157, 5, 1),
     native(567, 96, 112),
+    native(29, 128, 144),
+    instruction(0x26, 12),
+    native(29, 128, 144),
+    instruction(0x26, 16),
+    with_file_handle(31, 12, 160, 1, 4),
+    instruction(0x26, 20),
+    with_file_handle(31, 16, 176, 1, 4),
+    instruction(0x26, 24),
+    with_file_handle(31, 12, 192, 1, 4),
+    instruction(0x26, 28),
+    with_file_handle(32, 12),
     instruction(0x3B),
 ])
-init = words(32, 64, 38, 80, 47, 96, 57, 112) + b"plane\0tone.ogg\0probe.log\0host write\0"
+strings = [(64, b"plane"), (80, b"tone.ogg"), (96, b"probe.log"),
+           (112, b"host write"), (128, b"transfer.bin"), (144, b"wr"),
+           (160, b"BASE"), (176, b"XXXX"), (192, b"tail")]
+pointers = bytearray()
+text = bytearray()
+for address, value in strings:
+    pointers.extend(words(len(strings) * 8 + len(text), address))
+    text.extend(value + b"\0")
+init = pointers + text
 a, b = len(code), len(init)
-header = b"KCS\0" + words(2, 0, 52, a, 52 + a, 4, b, 128, 128, 52 + a + b, 0, a + b)
+header = b"KCS\0" + words(2, 0, 52, a, 52 + a, len(strings), b, 256, 128, 52 + a + b, 0, a + b)
 (root / "main.kcs").write_bytes(header + zlib.compress(code + init))

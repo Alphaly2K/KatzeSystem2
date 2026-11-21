@@ -63,20 +63,28 @@ typedef void (*KatzeClose)(uint64_t context, uint64_t token);
 enum {
     KATZE_SAVE_WRITE = 1, KATZE_SAVE_PRESERVE_TIME, KATZE_SAVE_REMOVE,
     KATZE_SAVE_MODIFIED_TIME, KATZE_SAVE_MODIFIED_DATE, KATZE_CONFIG_MAIN,
-    KATZE_CONFIG_SOUND, KATZE_CONFIG_SCRIPT, KATZE_FILE_CREATE, KATZE_FILE_APPEND
+    KATZE_CONFIG_SOUND, KATZE_CONFIG_SCRIPT, KATZE_FILE_CREATE, KATZE_FILE_APPEND,
+    KATZE_FILE_WRITE, KATZE_FILE_CLOSE
 };
 typedef struct KatzeStoreRequest {
     uint32_t operation;
     uint32_t task_id;
     KatzeName name;
     KatzeBytes data;
+    uint64_t file_token; /* Used only by FILE_WRITE and FILE_CLOSE. */
 } KatzeStoreRequest;
 typedef struct KatzeStoreMetadata {
     uint64_t filetime; /* Units of 100 ns from 1601-01-01 UTC. */
     uint32_t local_date[6]; /* Year, month, day, hour, minute, second. */
+    uint64_t file_token; /* Output for FILE_CREATE. */
+    size_t written; /* Output for FILE_WRITE. */
 } KatzeStoreMetadata;
-/* Config operations use an empty name. FILE_CREATE truncates the named file.
- * FILE_APPEND appends all supplied bytes and can create a missing file. */
+/* Config operations use an empty name. FILE_APPEND appends all supplied bytes
+ * and can create a missing file. FILE_CREATE opens a file for writing at offset
+ * zero, truncates it, and returns a token. Each successful create has its own
+ * cursor and exactly one FILE_CLOSE. FILE_WRITE uses the token and reports the
+ * number of bytes written. Short writes are allowed. FILE_CLOSE releases the
+ * token before returning. FILE_WRITE and FILE_CLOSE have an empty name. */
 typedef KatzeStatus (*KatzeStore)(uint64_t context, const KatzeStoreRequest *,
                                  KatzeStoreMetadata *);
 

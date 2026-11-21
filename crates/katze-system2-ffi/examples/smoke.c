@@ -20,7 +20,10 @@ typedef struct Host {
     size_t opened, closed;
     size_t polls, presented, readbacks;
     size_t triangles;
-    size_t writes;
+    size_t appended;
+    size_t file_opens, file_closes;
+    size_t file_cursors[2];
+    uint8_t file[8];
 } Host;
 
 static Host *host_of(uint64_t context) {
@@ -98,11 +101,35 @@ static void close_source(uint64_t context, uint64_t token) {
 static KatzeStatus store(uint64_t context, const KatzeStoreRequest *request,
                          KatzeStoreMetadata *metadata) {
     Host *host = host_of(context);
-    (void)metadata;
-    assert(request->operation == KATZE_FILE_APPEND && request->task_id == 3);
-    assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "probe.log"));
-    assert(name_is(request->data, "host write\r\n"));
-    ++host->writes;
+    assert(request->task_id == 3);
+    switch (request->operation) {
+    case KATZE_FILE_APPEND:
+        assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "probe.log"));
+        assert(name_is(request->data, "host write\r\n"));
+        ++host->appended;
+        break;
+    case KATZE_FILE_CREATE:
+        assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "transfer.bin"));
+        assert(host->file_opens < 2);
+        memset(host->file, 0, sizeof(host->file));
+        metadata->file_token = host->file_opens++;
+        break;
+    case KATZE_FILE_WRITE: {
+        assert(request->file_token < host->file_opens && request->data.len == 4);
+        size_t token = request->file_token;
+        size_t written = token == 1 ? 2 : request->data.len;
+        assert(host->file_cursors[token] + written <= sizeof(host->file));
+        memcpy(host->file + host->file_cursors[token], request->data.data, written);
+        host->file_cursors[token] += written;
+        metadata->written = written;
+        break;
+    }
+    case KATZE_FILE_CLOSE:
+        assert(request->file_token == host->file_closes++);
+        break;
+    default:
+        assert(0 && "Unexpected storage operation");
+    }
     return KATZE_OK;
 }
 
@@ -235,7 +262,8 @@ int main(int argc, char *argv[]) {
     must(api->destroy(host.session));
     assert(!pthread_join(caller, NULL));
     assert(api->destroy(host.session) == KATZE_E_HANDLE);
-    assert(host.writes == 1);
+    assert(host.appended == 1 && host.file_opens == 2 && host.file_closes == 2);
+    assert(!memcmp(host.file, "XXSEtail", sizeof(host.file)));
     assert(host.opened == 2 && host.closed == host.opened);
     assert(host.presented && host.readbacks && host.triangles && host.polls);
     assert(!dlclose(library));

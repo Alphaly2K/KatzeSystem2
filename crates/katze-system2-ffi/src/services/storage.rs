@@ -67,6 +67,7 @@ pub struct StoreRequest {
     task_id: u32,
     name: Name,
     data: Bytes,
+    file_token: u64,
 }
 
 #[repr(C)]
@@ -74,6 +75,8 @@ pub struct StoreRequest {
 pub struct StoreMetadata {
     filetime: u64,
     local_date: [u32; 6],
+    file_token: u64,
+    written: usize,
 }
 
 pub type Store = unsafe extern "C" fn(u64, *const StoreRequest, *mut StoreMetadata) -> Status;
@@ -91,6 +94,8 @@ enum Operation {
     ConfigScript,
     FileCreate,
     FileAppend,
+    FileWrite,
+    FileClose,
 }
 
 struct Source {
@@ -161,16 +166,20 @@ impl Host {
         name: Name,
         data: &[u8],
     ) -> Result<Option<StoreMetadata>> {
-        let store = self
-            .0
-            .store
-            .ok_or_else(|| Error::new(0, "Host persistence callback is not configured"))?;
-        let request = StoreRequest {
+        self.store_request(StoreRequest {
             operation: op as u32,
             task_id,
             name,
             data: Bytes::of(data),
-        };
+            file_token: 0,
+        })
+    }
+
+    fn store_request(self, request: StoreRequest) -> Result<Option<StoreMetadata>> {
+        let store = self
+            .0
+            .store
+            .ok_or_else(|| Error::new(0, "Host persistence callback is not configured"))?;
         let mut metadata = StoreMetadata::default();
         let status = unsafe { store(self.0.context, &request, &mut metadata) };
         Ok(callback_status(status, "store")?.then_some(metadata))
@@ -300,21 +309,40 @@ impl ConfigurationServices for Host {
 struct FileWriter {
     host: Host,
     task_id: u32,
-    name: Vec<u8>,
-    wide: Option<Vec<u16>>,
+    token: u64,
+}
+
+impl FileWriter {
+    fn create(host: Host, task_id: u32, name: Name) -> Result<Option<Box<dyn Write>>> {
+        Ok(host
+            .store(Operation::FileCreate, task_id, name, &[])?
+            .map(|metadata| {
+                Box::new(Self {
+                    host,
+                    task_id,
+                    token: metadata.file_token,
+                }) as Box<dyn Write>
+            }))
+    }
+
+    fn transfer(&self, op: Operation, data: &[u8]) -> Result<Option<StoreMetadata>> {
+        self.host.store_request(StoreRequest {
+            operation: op as u32,
+            task_id: self.task_id,
+            name: Name::narrow(&[]),
+            data: Bytes::of(data),
+            file_token: self.token,
+        })
+    }
 }
 
 impl Write for FileWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let name = self
-            .wide
-            .as_deref()
-            .map_or_else(|| Name::narrow(&self.name), Name::wide);
-        match self
-            .host
-            .store(Operation::FileAppend, self.task_id, name, bytes)
-        {
-            Ok(Some(_)) => Ok(bytes.len()),
+        match self.transfer(Operation::FileWrite, bytes) {
+            Ok(Some(result)) if result.written <= bytes.len() => Ok(result.written),
+            Ok(Some(_)) => Err(io::Error::other(
+                "Host reported a write beyond the input buffer",
+            )),
             Ok(None) => Err(io::Error::other("Host did not write script file")),
             Err(error) => Err(io::Error::other(error)),
         }
@@ -325,31 +353,19 @@ impl Write for FileWriter {
     }
 }
 
+impl Drop for FileWriter {
+    fn drop(&mut self) {
+        let _ = self.transfer(Operation::FileClose, &[]);
+    }
+}
+
 impl FileServices for Host {
     fn create(&mut self, task_id: u32, name: &[u8]) -> Result<Option<Box<dyn Write>>> {
-        Ok(self
-            .store(Operation::FileCreate, task_id, Name::narrow(name), &[])?
-            .map(|_| {
-                Box::new(FileWriter {
-                    host: *self,
-                    task_id,
-                    name: name.to_vec(),
-                    wide: None,
-                }) as Box<dyn Write>
-            }))
+        FileWriter::create(*self, task_id, Name::narrow(name))
     }
 
     fn create_utf16(&mut self, task_id: u32, name: &[u16]) -> Result<Option<Box<dyn Write>>> {
-        Ok(self
-            .store(Operation::FileCreate, task_id, Name::wide(name), &[])?
-            .map(|_| {
-                Box::new(FileWriter {
-                    host: *self,
-                    task_id,
-                    name: Vec::new(),
-                    wide: Some(name.to_vec()),
-                }) as Box<dyn Write>
-            }))
+        FileWriter::create(*self, task_id, Name::wide(name))
     }
 
     fn append_line(&mut self, task_id: u32, name: &[u8], text: &[u8]) -> Result<()> {
