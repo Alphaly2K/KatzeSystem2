@@ -35,7 +35,7 @@ typedef struct Host {
     size_t model_body_defaults;
     size_t model_pending_checks, model_presented;
     uint32_t model_until;
-    unsigned fullscreen_toggles, minimize_calls, close_confirmations;
+    unsigned fullscreen_toggles, minimize_calls, close_confirmations, raised;
     unsigned system_requests;
 } Host;
 
@@ -596,6 +596,11 @@ static KatzeStatus minimize(uint64_t context) {
     return KATZE_OK;
 }
 
+static KatzeStatus raise_movie_window(uint64_t context) {
+    ++host_of(context)->raised;
+    return KATZE_OK;
+}
+
 static uint32_t confirm_close(uint64_t context) {
     return ++host_of(context)->close_confirmations == 2;
 }
@@ -822,7 +827,13 @@ int main(int argc, char *argv[]) {
     movie_create.movie = &invalid_movie;
     assert(api->create(&movie_create, &playback.session) == KATZE_E_INVALID);
     assert(playback.session == 0 && playback.opened == 0);
+    const KatzeWindowHost movie_window = {
+        .struct_size = sizeof(movie_window), .context = movie_services.context,
+        .toggle_fullscreen = toggle_fullscreen, .minimize = minimize, .confirm_close = confirm_close,
+        .raise = raise_movie_window,
+    };
     movie_create.movie = &movie;
+    movie_create.window = &movie_window;
     must(api->create(&movie_create, &playback.session));
     nonzero = 0;
     for (uint32_t tick = 1; tick <= 20; ++tick) {
@@ -835,6 +846,7 @@ int main(int argc, char *argv[]) {
         for (size_t i = 0; i < 1600; ++i) nonzero |= pcm[i] != 0.0f;
     }
     assert(nonzero && playback.movie_frames && playback.movie_presented && playback.movie_rewinds);
+    assert(playback.raised == 1);
     must(api->destroy(playback.session));
     assert(playback.movie_opened == 1 && playback.movie_closed == 1);
     assert(playback.opened == 2 && playback.closed == playback.opened);

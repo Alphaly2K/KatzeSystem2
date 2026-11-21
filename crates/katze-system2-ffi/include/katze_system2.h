@@ -300,7 +300,7 @@ typedef struct KatzeModelHost {
     KatzeStatus (*default_body_options)(uint64_t context, uint64_t token, KatzeBytes *out);
 } KatzeModelHost;
 
-/* All callbacks are required. Toggle the current mode and write the effective
+/* Only raise is optional. Toggle the current mode and write the effective
  * fullscreen flag. confirm_close returns nonzero to accept a close request.
  * An unconditional exit notification goes directly to KATZE_STEP_EXITED. */
 typedef struct KatzeWindowHost {
@@ -310,6 +310,8 @@ typedef struct KatzeWindowHost {
     KatzeStatus (*toggle_fullscreen)(uint64_t context, uint32_t *fullscreen);
     KatzeStatus (*minimize)(uint64_t context);
     uint32_t (*confirm_close)(uint64_t context);
+    /* Bring the window presenting the movie to the foreground. */
+    KatzeStatus (*raise)(uint64_t context);
 } KatzeWindowHost;
 
 typedef struct KatzeLocalDateTime {

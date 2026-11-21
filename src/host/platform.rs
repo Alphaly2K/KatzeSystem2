@@ -41,6 +41,10 @@ pub trait WindowServices {
     /// Toggle fullscreen and report the resulting mode (true for fullscreen).
     fn toggle_fullscreen(&mut self) -> Result<bool>;
     fn minimize(&mut self) -> Result<()>;
+    /// Bring the window presenting the movie to the foreground.
+    fn raise(&mut self) -> Result<()> {
+        Ok(())
+    }
     /// Return true to accept the requested close.
     fn confirm_close(&mut self) -> bool;
 }
@@ -70,6 +74,7 @@ pub enum WindowAction {
     RebuildMenu,
     ToggleFullscreen,
     Minimize,
+    Raise,
     /// 先向输入任务发送空闲重置命令，再执行标准窗口关闭流程。
     CloseFromMenu,
     /// 由窗口接收后向任务树广播命令 21。

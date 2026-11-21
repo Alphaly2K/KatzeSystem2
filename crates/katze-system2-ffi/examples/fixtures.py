@@ -74,6 +74,8 @@ def kcs(code, strings):
 movie = b"".join([
     native(265, 64),
     instruction(0x26, 0),
+    native(270, 0),
+    with_handle(270, 0),
     b"\x25\x13" + words(0) + instruction(0x25, 2) + instruction(0x2B, 266, 8),
     instruction(0x26, 4),
     instruction(0x3B),

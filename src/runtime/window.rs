@@ -154,6 +154,7 @@ impl<F: ObjectFactory> Runtime<F> {
                 self.report_fullscreen(fullscreen);
             }
             (WindowAction::Minimize, Some(window)) => window.minimize()?,
+            (WindowAction::Raise, Some(window)) => window.raise()?,
             (WindowAction::CloseFromMenu, Some(window)) => {
                 self.reset_menu_close_idle(input)?;
                 return Ok(Some(window.confirm_close()));

@@ -40,7 +40,7 @@ impl State {
 }
 
 type ToggleFullscreen = unsafe extern "C" fn(u64, *mut u32) -> Status;
-type Minimize = unsafe extern "C" fn(u64) -> Status;
+type WindowOperation = unsafe extern "C" fn(u64) -> Status;
 type ConfirmClose = unsafe extern "C" fn(u64) -> u32;
 
 #[repr(C)]
@@ -50,16 +50,18 @@ pub struct WindowHostCallbacks {
     reserved: u32,
     context: u64,
     toggle_fullscreen: Option<ToggleFullscreen>,
-    minimize: Option<Minimize>,
+    minimize: Option<WindowOperation>,
     confirm_close: Option<ConfirmClose>,
+    raise: Option<WindowOperation>,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Services {
     context: u64,
     toggle_fullscreen: ToggleFullscreen,
-    minimize: Minimize,
+    minimize: WindowOperation,
     confirm_close: ConfirmClose,
+    raise: Option<WindowOperation>,
 }
 
 impl Services {
@@ -78,6 +80,7 @@ impl Services {
             toggle_fullscreen,
             minimize,
             confirm_close,
+            raise: info.raise,
         })
     }
 }
@@ -93,6 +96,13 @@ impl WindowServices for Services {
     fn minimize(&mut self) -> Result<()> {
         let status = unsafe { (self.minimize)(self.context) };
         check_status(status, "minimize")
+    }
+
+    fn raise(&mut self) -> Result<()> {
+        if let Some(raise) = self.raise {
+            check_status(unsafe { raise(self.context) }, "raise window")?;
+        }
+        Ok(())
     }
 
     fn confirm_close(&mut self) -> bool {

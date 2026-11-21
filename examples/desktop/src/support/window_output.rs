@@ -116,6 +116,10 @@ impl WindowServices for Output {
         self.window.minimize();
         Ok(())
     }
+    fn raise(&mut self) -> katze_system2::Result<()> {
+        self.window.raise();
+        Ok(())
+    }
     fn confirm_close(&mut self) -> bool {
         Output::confirm_close(self)
     }

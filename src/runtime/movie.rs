@@ -1,5 +1,6 @@
 use super::{ObjectFactory, ObjectHost, Resources, Runtime, TaskObject};
 use crate::graphics::{DrawList, Rect, Surface, TextureFilter};
+use crate::host::platform::{WindowAction, WindowRequest};
 use crate::host::storage::SharedSource;
 use crate::kcs::{Interpreter, NativeReturn, format_string};
 use crate::movie::Player;
@@ -255,8 +256,13 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                 u32::from(was_playing)
             }
             269 => u32::from(movie.player.is_playing()?),
-            // 电影沿宿主窗口呈现，现有活动窗口即为影片的前台目标。
-            270 => 0,
+            270 => {
+                self.host.window_requests.push(WindowRequest {
+                    task_id: self.host.task_id,
+                    action: WindowAction::Raise,
+                });
+                0
+            }
             417 => {
                 let requested = read::u32_at(arguments, 4)?;
                 let volume = if let Some(settings) = &self.host.system_settings {
