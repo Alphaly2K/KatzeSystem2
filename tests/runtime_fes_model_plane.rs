@@ -328,31 +328,44 @@ wait 100
 
 #[test]
 fn model_body_resend_uses_current_defaults_until_explicitly_overridden() {
-    struct DefaultModels(Rc<RefCell<Vec<Vec<u8>>>>);
+    #[derive(Default)]
+    struct BodyCalls {
+        selections: usize,
+        defaults: Vec<Vec<u8>>,
+        applied: Vec<Vec<u8>>,
+    }
+    struct DefaultModels(Rc<RefCell<BodyCalls>>);
     impl ModelServices for DefaultModels {
         fn open(&mut self, selection: &[u8]) -> Result<Option<Box<dyn ModelPlayer>>> {
+            self.0.borrow_mut().selections += 1;
             Ok(Some(Box::new(DefaultPlayer {
                 defaults: ModelSelection::parse(selection).unwrap().options.to_vec(),
-                applied: self.0.clone(),
+                calls: self.0.clone(),
             })))
         }
     }
     struct DefaultPlayer {
         defaults: Vec<u8>,
-        applied: Rc<RefCell<Vec<Vec<u8>>>>,
+        calls: Rc<RefCell<BodyCalls>>,
     }
     impl ModelPlayer for DefaultPlayer {
         fn set_options(&mut self, options: &[u8]) -> Result<bool> {
+            self.calls.borrow_mut().selections += 1;
             self.defaults = options.to_vec();
             Ok(true)
         }
 
         fn default_body_options(&mut self) -> Result<Vec<u8>> {
+            let mut calls = self.calls.borrow_mut();
+            calls.defaults.push(self.defaults.clone());
+            if calls.defaults.len() == 1 {
+                return Err(katze_system2::Error::new(0, "Model defaults unavailable"));
+            }
             Ok(self.defaults.clone())
         }
 
         fn set_body_options(&mut self, options: &[u8]) -> Result<()> {
-            self.applied.borrow_mut().push(options.to_vec());
+            self.calls.borrow_mut().applied.push(options.to_vec());
             Ok(())
         }
 
@@ -365,7 +378,7 @@ fn model_body_resend_uses_current_defaults_until_explicitly_overridden() {
 M2PLANE actor
 #START
 actor load model,1,0,first
-wait 1
+wait 2
 actor m2body FIRST
 actor load model,1,0,second
 actor m2body
@@ -388,19 +401,24 @@ wait 100
         State::new(0),
         NoTasks,
     );
-    let applied = Rc::new(RefCell::new(Vec::new()));
-    runtime.set_model_services(DefaultModels(applied.clone()));
+    let calls = Rc::new(RefCell::new(BodyCalls::default()));
+    runtime.set_model_services(DefaultModels(calls.clone()));
     runtime.numbers_mut().strings.insert(76, b"$str77".to_vec());
     let mut scene = Scene::new(
         Program::from_text(source).unwrap(),
         runtime.host().handle_allocator(),
     )
     .unwrap();
-    for tick in 1..=6 {
+    let error = runtime.update_fes_scene(0, &mut scene, 1).unwrap_err();
+    assert_eq!(error.message, "Model defaults unavailable");
+    for tick in 1..=7 {
         assert!(runtime.update_fes_scene(0, &mut scene, tick).unwrap());
     }
+    let calls = calls.borrow();
+    assert_eq!(calls.selections, 4);
+    assert_eq!(calls.defaults, [b"first".as_slice(), b"first", b"second"]);
     assert_eq!(
-        *applied.borrow(),
+        calls.applied,
         [
             b"second".to_vec(),
             b"custom".to_vec(),

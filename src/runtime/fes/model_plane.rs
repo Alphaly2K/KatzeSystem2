@@ -15,6 +15,7 @@ pub struct ModelPlaneState {
     pending_selection: Option<Vec<u8>>,
     body_options: Vec<u8>,
     body_pending: bool,
+    body_defaults_pending: bool,
     body_overridden: bool,
     effects_mode: Option<u32>,
     applied_effects_mode: Option<u32>,
@@ -125,18 +126,21 @@ impl<F: ObjectFactory> Store<'_, F> {
                 }
             }
             state.selection = state.pending_selection.take().unwrap();
+            state.body_defaults_pending = !state.body_overridden;
         }
         let Some(player) = self.resources.model_players.get_mut(&handle) else {
             state.body_pending = false;
+            state.body_defaults_pending = false;
             state.effects_active = false;
             return Ok(());
         };
-        if !state.body_overridden {
+        if state.body_defaults_pending {
             let defaults = player.default_body_options()?;
             if defaults.len() > MAX_BODY_OPTIONS_BYTES || defaults.contains(&0) {
                 return Err(Error::new(0, "宿主模型返回无效的主体默认参数"));
             }
             state.body_options = defaults;
+            state.body_defaults_pending = false;
         }
         if state.body_pending {
             player.set_body_options(&state.body_options)?;

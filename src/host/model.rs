@@ -41,7 +41,7 @@ pub trait ModelPlayer {
     }
 
     /// Read the selected model's default body difference keys. The runtime
-    /// uses these to initialize an unmodified plane and resend its body options.
+    /// caches these after a selection change until the script overrides them.
     /// Return bytes in the original encoding, without a trailing NUL.
     fn default_body_options(&mut self) -> Result<Vec<u8>> {
         Ok(Vec::new())
