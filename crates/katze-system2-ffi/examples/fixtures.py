@@ -142,3 +142,26 @@ capture = b"".join([
     instruction(0x3B),
 ])
 (root / "capture.kcs").write_bytes(kcs(capture, [(64, b"snap")]))
+
+read_window_rectangle = b"".join([
+    native(787, 0, 4, 8, 12),
+    native(29, 96, 112),
+    instruction(0x26, 20),
+    with_handle(31, 20, 0, 4, 5),
+    instruction(0x26, 24),
+    with_handle(32, 20),
+])
+window_state = b"".join([
+    native(66, 34, 0, 64),
+    instruction(0x26, 0),
+    native(447, 4, 64),
+    native(448, 4),
+    native(210, 5),
+    instruction(0x26, 16),
+    read_window_rectangle,
+    native(65),
+    read_window_rectangle,
+    instruction(0x3B),
+])
+(root / "window-state.kcs").write_bytes(kcs(window_state, [(64, b"window-state"), (96, b"bounds"), (112, b"wr")]))
+(root / "window-state.fes").write_bytes(b"#START\ngetconf 5 iswindow\nwait 100\n")

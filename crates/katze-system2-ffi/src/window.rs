@@ -1,5 +1,43 @@
 use super::{Failure, FfiResult, OK, Status, read_info};
-use katze_system2::{Error, Result, host::platform::WindowServices};
+use katze_system2::{
+    Error, Result,
+    host::{graphics::Rect, platform::WindowServices},
+};
+
+const CONTENT: u32 = 1;
+const MODE: u32 = 2;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct State {
+    struct_size: u32,
+    flags: u32,
+    content_rect: [i32; 4],
+    mode: u32,
+}
+
+impl State {
+    pub(super) fn decode(self) -> FfiResult<(Option<Rect>, Option<u32>)> {
+        if self.flags & !(CONTENT | MODE) != 0 {
+            return Err(Failure::invalid("Unknown window state flags"));
+        }
+        let content = if self.flags & CONTENT != 0 {
+            let [left, top, right, bottom] = self.content_rect;
+            if right < left || bottom < top {
+                return Err(Failure::invalid("Invalid window content rectangle"));
+            }
+            Some(Rect {
+                left,
+                top,
+                right,
+                bottom,
+            })
+        } else {
+            None
+        };
+        Ok((content, (self.flags & MODE != 0).then_some(self.mode)))
+    }
+}
 
 type ToggleFullscreen = unsafe extern "C" fn(u64, *mut u32) -> Status;
 type Minimize = unsafe extern "C" fn(u64) -> Status;

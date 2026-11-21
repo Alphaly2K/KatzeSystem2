@@ -333,6 +333,14 @@ typedef struct KatzeExtensionsV1 {
     const KatzeWindowHostV1 *window; /* Fill only when abi_minor >= 4. */
 } KatzeExtensionsV1;
 
+enum { KATZE_WINDOW_CONTENT = 1, KATZE_WINDOW_MODE = 2 };
+typedef struct KatzeWindowState {
+    uint32_t struct_size; /* sizeof(KatzeWindowState) */
+    uint32_t flags; /* Present fields, using KATZE_WINDOW_* bits. */
+    int32_t content_rect[4]; /* Left, top, right, bottom in window client coordinates. */
+    uint32_t mode; /* Raw script window mode, independent of fullscreen preferences. */
+} KatzeWindowState;
+
 typedef struct KatzeSessionInfo {
     uint32_t width;
     uint32_t height;
@@ -378,6 +386,10 @@ typedef struct KatzeApiV1 {
     /* ABI 1.2. Tables are copied. NULL selects the default for that service. */
     KatzeStatus (*create_with_extensions)(const KatzeCreateInfo *, const KatzeExtensionsV1 *,
                                           KatzeSession *out);
+    /* ABI 1.5. Apply current window state before the next step. A missing
+     * rectangle uses the logical surface. A missing mode leaves iswindow
+     * unavailable. NULL clears both fields. */
+    KatzeStatus (*set_window_state)(KatzeSession, const KatzeWindowState *);
 } KatzeApiV1;
 
 typedef KatzeStatus (*KatzeGetApi)(uint32_t major, uint32_t minimum_size, const KatzeApiV1 **out);

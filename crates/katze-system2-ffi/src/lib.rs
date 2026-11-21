@@ -212,11 +212,12 @@ pub struct ApiV1 {
         unsafe extern "C" fn(*const CreateInfo, *const MovieHostV1, *mut Handle) -> Status,
     create_with_extensions:
         unsafe extern "C" fn(*const CreateInfo, *const ExtensionsV1, *mut Handle) -> Status,
+    set_window_state: unsafe extern "C" fn(Handle, *const window::State) -> Status,
 }
 
 static API: ApiV1 = ApiV1 {
     abi_major: 1,
-    abi_minor: 4,
+    abi_minor: 5,
     struct_size: size_of::<ApiV1>() as u32,
     reserved: 0,
     copy_last_error,
@@ -228,6 +229,7 @@ static API: ApiV1 = ApiV1 {
     mix_stereo,
     create_with_movie,
     create_with_extensions,
+    set_window_state,
 };
 
 /// Query the table for the requested major version and required byte prefix.
@@ -400,5 +402,20 @@ unsafe extern "C" fn mix_stereo(handle: Handle, rate: u32, out: *mut f32, frames
             unsafe { ptr::copy_nonoverlapping(pcm.as_ptr(), out, count) };
         }
         Ok(())
+    })
+}
+
+unsafe extern "C" fn set_window_state(handle: Handle, state: *const window::State) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        let (content, mode) = if state.is_null() {
+            (None, None)
+        } else {
+            unsafe { read_info(state)? }.decode()?
+        };
+        worker::call(handle, move |session| {
+            session.set_window_state(content, mode);
+            Ok(())
+        })
     })
 }

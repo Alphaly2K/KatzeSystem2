@@ -5,7 +5,12 @@ use super::{
     view, window,
 };
 use katze_system2::{
-    host::{font::Fonts, graphics::Surface, resources::ArchiveConfig, storage::ScriptSettings},
+    host::{
+        font::Fonts,
+        graphics::{Rect, Surface},
+        resources::ArchiveConfig,
+        storage::ScriptSettings,
+    },
     session::{FrameOutcome, FrameTime as GameTime, GameRuntime, GameSetup},
 };
 
@@ -140,6 +145,11 @@ pub(super) struct Session {
 }
 
 impl Session {
+    pub(super) fn set_window_state(&mut self, content: Option<Rect>, mode: Option<u32>) {
+        self.game.set_window_content_rect(content);
+        self.game.set_windowed_mode(mode);
+    }
+
     pub(super) fn step(&mut self, time: FrameTime) -> FfiResult<u32> {
         if self.window_closed {
             return Ok(1);

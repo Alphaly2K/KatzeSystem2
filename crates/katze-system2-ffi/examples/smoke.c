@@ -99,6 +99,13 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
         assert(request->mode == KATZE_ARCHIVE_FIRST);
         name = "capture.kcs";
     }
+    if (name_is(request->name.bytes, "window-state.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "window-state.kcs";
+    } else if (name_is(request->name.bytes, "window-state.fes")) {
+        assert(request->mode == KATZE_LOOSE_FIRST);
+        name = "window-state.fes";
+    }
     static const char *const model_files[] = {
         "actor.fes", "model.pfl", "actor.psz", "face.dif", "shared.inc", "body.dif",
     };
@@ -505,6 +512,40 @@ static KatzeStatus store_capture(uint64_t context, const KatzeStoreRequest *requ
     }
 }
 
+static KatzeStatus store_window_state(uint64_t context, const KatzeStoreRequest *request,
+                                      KatzeStoreMetadata *metadata) {
+    Host *host = host_of(context);
+    assert(request->task_id == 3);
+    switch (request->operation) {
+    case KATZE_FILE_CREATE:
+        assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "bounds"));
+        assert(host->file_opens == host->file_closes && host->file_opens < 2);
+        metadata->file_token = host->file_opens++;
+        return KATZE_OK;
+    case KATZE_FILE_WRITE: {
+        assert(request->file_token == host->file_closes && request->data.len == 20);
+        static const uint32_t expected[2][5] = {
+            { (uint32_t)-30, 12, 120, 60, UINT32_C(0x80000142) },
+            { 0, 0, 64, 48, UINT32_C(0x80000142) },
+        };
+        for (size_t word = 0; word < 5; ++word) {
+            const uint8_t *bytes = request->data.data + 4 * word;
+            uint32_t value = (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
+                             (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
+            assert(value == expected[host->file_closes][word]);
+        }
+        metadata->written = request->data.len;
+        ++host->appended;
+        return KATZE_OK;
+    }
+    case KATZE_FILE_CLOSE:
+        assert(request->file_token == host->file_closes++);
+        return KATZE_OK;
+    default:
+        abort();
+    }
+}
+
 static KatzeStatus toggle_fullscreen(uint64_t context, uint32_t *fullscreen) {
     Host *host = host_of(context);
     *fullscreen = ++host->fullscreen_toggles & 1;
@@ -551,7 +592,7 @@ int main(int argc, char *argv[]) {
     must(get_api(KATZE_ABI_MAJOR, offsetof(KatzeApiV1, create_with_movie), &api));
     const KatzeApiV1 *extended;
     must(get_api(KATZE_ABI_MAJOR, sizeof(KatzeApiV1), &extended));
-    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 4 &&
+    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 5 &&
            api->struct_size >= sizeof(*api));
     const KatzeApiV1 *unsupported = api;
     assert(get_api(2, 0, &unsupported) == KATZE_E_VERSION && !unsupported);
@@ -761,7 +802,33 @@ int main(int argc, char *argv[]) {
     assert(capture.file_opens == 2 && capture.appended == 2 && capture.file_closes == 2);
     must(api->destroy(capture.session));
     assert(capture.opened == capture.closed);
+    Host state = { .root = argv[2] };
+    KatzeHostV1 state_services = services;
+    state_services.context = (uint64_t)(uintptr_t)&state;
+    state_services.store = store_window_state;
+    KatzeCreateInfo state_create = create;
+    static const KatzeBytes state_entry = BYTES("window-state");
+    state_create.host = &state_services;
+    state_create.entry = state_entry;
+    must(api->create(&state_create, &state.session));
+    const KatzeWindowState metrics = {
+        .struct_size = sizeof(metrics), .flags = KATZE_WINDOW_CONTENT | KATZE_WINDOW_MODE,
+        .content_rect = {-30, 12, 90, 72}, .mode = UINT32_C(0x80000142),
+    };
+    must(api->set_window_state(state.session, &metrics));
+    KatzeWindowState bad_metrics = metrics;
+    bad_metrics.content_rect[2] = -40;
+    assert(api->set_window_state(state.session, &bad_metrics) == KATZE_E_INVALID);
+    time = (KatzeFrameTime){1, 1, 17};
+    must(api->step(state.session, &time, &flags));
+    assert(!flags && state.appended == 1);
+    must(api->set_window_state(state.session, NULL));
+    time = (KatzeFrameTime){2, 1, 34};
+    must(api->step(state.session, &time, &flags));
+    assert(!flags && state.appended == 2 && state.file_opens == state.file_closes);
+    must(api->destroy(state.session));
+    assert(state.opened == state.closed);
     assert(!dlclose(library));
-    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM, particles, models, window requests, sequence capture and shutdown passed");
+    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM, particles, models, window requests and state, sequence capture and shutdown passed");
     return 0;
 }
