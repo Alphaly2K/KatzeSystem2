@@ -95,6 +95,9 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
         name_is(request->name.bytes, "window-exit.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
         name = name_is(request->name.bytes, "window.kcs") ? "window.kcs" : "window-exit.kcs";
+    } else if (name_is(request->name.bytes, "window-notify.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "window-notify.kcs";
     }
     if (name_is(request->name.bytes, "capture.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
@@ -830,6 +833,31 @@ int main(int argc, char *argv[]) {
     assert(flags == KATZE_STEP_EXITED && window.close_confirmations == 2);
     must(api->destroy(window.session));
     assert(window.opened == window.closed);
+
+    window.worker_known = 0;
+    must(api->create(&window_create, &window.session));
+    time = (KatzeFrameTime){1, 1, 17};
+    must(api->step(window.session, &time, &flags));
+    assert(flags == KATZE_STEP_EXITED && window.close_confirmations == 2);
+    time = (KatzeFrameTime){2, 1, 34};
+    must(api->step(window.session, &time, &flags));
+    assert(flags == KATZE_STEP_EXITED);
+    must(api->destroy(window.session));
+    assert(window.opened == window.closed);
+
+    static const KatzeBytes notify_entry = BYTES("window-notify");
+    window_create.entry = notify_entry;
+    window.worker_known = 0;
+    must(api->create(&window_create, &window.session));
+    time = (KatzeFrameTime){1, 1, 17};
+    must(api->step(window.session, &time, &flags));
+    assert(flags == 0);
+    time = (KatzeFrameTime){2, 1, 34};
+    must(api->step(window.session, &time, &flags));
+    assert(flags == KATZE_STEP_EXITED);
+    must(api->destroy(window.session));
+    assert(window.opened == window.closed);
+
     Host capture = { .root = argv[2] };
     KatzeHostV1 capture_services = services;
     capture_services.context = (uint64_t)(uintptr_t)&capture;

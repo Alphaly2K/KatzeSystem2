@@ -27,6 +27,12 @@ impl GameRuntime {
         self.0.process_window_requests(window)
     }
 
+    /// Process script task notifications and unconditional exit without a window.
+    /// Requests that require a window are consumed without acting on them.
+    pub fn process_headless_window_requests(&mut self) -> Result<bool> {
+        self.0.process_headless_window_requests()
+    }
+
     /// Inspect pending window actions in submission order.
     pub fn pending_window_requests(&self) -> &[WindowRequest] {
         self.0.pending_window_requests()

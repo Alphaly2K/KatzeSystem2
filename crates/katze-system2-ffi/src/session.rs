@@ -176,12 +176,11 @@ impl Session {
             FrameOutcome::Running {
                 interface_language_refreshed,
             } => {
-                if let Some(window) = &mut self.window {
-                    self.window_closed = self
-                        .game
-                        .process_window_requests(window)
-                        .map_err(Failure::runtime)?;
+                self.window_closed = match &mut self.window {
+                    Some(window) => self.game.process_window_requests(window),
+                    None => self.game.process_headless_window_requests(),
                 }
+                .map_err(Failure::runtime)?;
                 Ok(u32::from(self.window_closed) | (u32::from(interface_language_refreshed) << 1))
             }
             FrameOutcome::Exited => Ok(1),

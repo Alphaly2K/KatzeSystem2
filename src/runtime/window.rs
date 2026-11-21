@@ -72,8 +72,16 @@ impl<F: ObjectFactory> Runtime<F> {
         input: u32,
         window: &mut dyn WindowServices,
     ) -> Result<bool> {
+        self.process_window_actions(input, Some(window))
+    }
+
+    pub(super) fn process_window_actions(
+        &mut self,
+        input: u32,
+        mut window: Option<&mut dyn WindowServices>,
+    ) -> Result<bool> {
         for request in self.take_window_close_requests() {
-            if request.notify || window.confirm_close() {
+            if request.notify || window.as_mut().is_some_and(|host| host.confirm_close()) {
                 return Ok(true);
             }
         }
@@ -84,7 +92,10 @@ impl<F: ObjectFactory> Runtime<F> {
             let Some(request) = requests.next() else {
                 break Ok(false);
             };
-            match self.apply_window_action(input, window, request.action) {
+            let host = window
+                .as_mut()
+                .map(|host| &mut **host as &mut dyn WindowServices);
+            match self.apply_window_action(input, host, request.action) {
                 Ok(Some(false)) => {}
                 Ok(Some(true)) => break Ok(true),
                 Ok(None) => deferred.push(request),
@@ -132,21 +143,24 @@ impl<F: ObjectFactory> Runtime<F> {
     fn apply_window_action(
         &mut self,
         input: u32,
-        window: &mut dyn WindowServices,
+        window: Option<&mut dyn WindowServices>,
         action: WindowAction,
     ) -> Result<Option<bool>> {
-        match action {
-            WindowAction::ToggleFullscreen => {
+        match (action, window) {
+            (WindowAction::NotifyTasks, _) => self.notify_window_tasks()?,
+            (_, None) => {}
+            (WindowAction::ToggleFullscreen, Some(window)) => {
                 let fullscreen = window.toggle_fullscreen()?;
                 self.report_fullscreen(fullscreen);
             }
-            WindowAction::Minimize => window.minimize()?,
-            WindowAction::NotifyTasks => self.notify_window_tasks()?,
-            WindowAction::CloseFromMenu => {
+            (WindowAction::Minimize, Some(window)) => window.minimize()?,
+            (WindowAction::CloseFromMenu, Some(window)) => {
                 self.reset_menu_close_idle(input)?;
                 return Ok(Some(window.confirm_close()));
             }
-            WindowAction::OpenSystemProperties | WindowAction::RebuildMenu => return Ok(None),
+            (WindowAction::OpenSystemProperties | WindowAction::RebuildMenu, Some(_)) => {
+                return Ok(None);
+            }
         }
         Ok(Some(false))
     }

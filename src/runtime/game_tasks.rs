@@ -190,6 +190,10 @@ impl<L: ProgramLoader> TaskRuntime<L> {
         self.process_window_requests_with_input(INPUT_TASK, window)
     }
 
+    pub(crate) fn process_headless_window_requests(&mut self) -> Result<bool> {
+        self.process_window_actions(INPUT_TASK, None)
+    }
+
     pub(crate) fn prepare_menu_close(&mut self) -> Result<()> {
         self.reset_menu_close_idle(INPUT_TASK)
     }

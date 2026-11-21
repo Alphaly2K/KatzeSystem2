@@ -401,6 +401,7 @@ typedef struct KatzeApiV1 {
     KatzeStatus (*create)(const KatzeCreateInfo *, KatzeSession *out);
     KatzeStatus (*destroy)(KatzeSession);
     KatzeStatus (*session_info)(KatzeSession, KatzeSessionInfo *out);
+    /* Processes task notifications and unconditional exit in headless sessions. */
     KatzeStatus (*step)(KatzeSession, const KatzeFrameTime *, uint32_t *out_flags);
     KatzeStatus (*present)(KatzeSession);
     /* Output has room for frames * 2 interleaved floats. Mix on a host producer

@@ -135,6 +135,14 @@ window = b"".join([
 (root / "window.kcs").write_bytes(kcs(window, []))
 (root / "window-exit.kcs").write_bytes(kcs(native(9, 0) + instruction(0x3B), []))
 
+window_notify = b"".join([
+    native(1054),
+    native(71, 32),
+    native(9, 0),
+    instruction(0x3B),
+])
+(root / "window-notify.kcs").write_bytes(kcs(window_notify, []))
+
 capture = b"".join([
     native(441, 1, 64, 17),
     native(65),
