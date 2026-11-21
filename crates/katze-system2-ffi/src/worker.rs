@@ -1,0 +1,114 @@
+use super::{Failure, FfiResult, Handle};
+use crate::session::Session;
+use std::{
+    cell::Cell,
+    collections::BTreeMap,
+    sync::{Mutex, mpsc},
+    thread::{self, JoinHandle},
+};
+
+type Job = Box<dyn FnOnce(&mut Session) + Send>;
+
+struct Worker {
+    queue: mpsc::Sender<Job>,
+    thread: JoinHandle<()>,
+}
+
+struct Sessions {
+    next: Handle,
+    live: BTreeMap<Handle, Worker>,
+}
+
+static SESSIONS: Mutex<Sessions> = Mutex::new(Sessions {
+    next: 1,
+    live: BTreeMap::new(),
+});
+
+thread_local! {
+    static SESSION_THREAD: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(super) fn check_caller() -> FfiResult<()> {
+    if SESSION_THREAD.get() {
+        return Err(Failure::reentrant());
+    }
+    Ok(())
+}
+
+pub(super) fn start(
+    make: impl FnOnce() -> FfiResult<Session> + Send + 'static,
+) -> FfiResult<Handle> {
+    let handle = {
+        let mut sessions = SESSIONS.lock().map_err(|_| Failure::internal())?;
+        let handle = sessions.next;
+        sessions.next = handle.checked_add(1).ok_or_else(Failure::internal)?;
+        handle
+    };
+    let (queue, jobs) = mpsc::channel::<Job>();
+    let (ready, status) = mpsc::sync_channel(0);
+    // The session and its thread-bound host adapters never leave this thread.
+    let thread = thread::Builder::new()
+        .name(format!("katze-session-{handle}"))
+        .spawn(move || {
+            SESSION_THREAD.set(true);
+            match make() {
+                Ok(mut session) => {
+                    if ready.send(Ok(())).is_ok() {
+                        for job in jobs {
+                            job(&mut session);
+                        }
+                    }
+                }
+                Err(error) => {
+                    let _ = ready.send(Err(error));
+                }
+            }
+        })
+        .map_err(Failure::runtime)?;
+    match status.recv() {
+        Ok(Ok(())) => {
+            SESSIONS
+                .lock()
+                .map_err(|_| Failure::internal())?
+                .live
+                .insert(handle, Worker { queue, thread });
+            Ok(handle)
+        }
+        result => {
+            thread.join().map_err(|_| Failure::worker_stopped())?;
+            result.map_err(|_| Failure::worker_stopped())??;
+            Err(Failure::internal())
+        }
+    }
+}
+
+pub(super) fn call<T: Send + 'static>(
+    handle: Handle,
+    run: impl FnOnce(&mut Session) -> FfiResult<T> + Send + 'static,
+) -> FfiResult<T> {
+    let (send, receive) = mpsc::sync_channel(0);
+    let job = Box::new(move |session: &mut Session| {
+        let _ = send.send(run(session));
+    });
+    {
+        // Accept work and detach a destroyed handle under the same lock.
+        let sessions = SESSIONS.lock().map_err(|_| Failure::internal())?;
+        let worker = sessions.live.get(&handle).ok_or_else(Failure::bad_handle)?;
+        worker
+            .queue
+            .send(job)
+            .map_err(|_| Failure::worker_stopped())?;
+    }
+    receive.recv().map_err(|_| Failure::worker_stopped())?
+}
+
+pub(super) fn stop(handle: Handle) -> FfiResult<()> {
+    let Worker { queue, thread } = SESSIONS
+        .lock()
+        .map_err(|_| Failure::internal())?
+        .live
+        .remove(&handle)
+        .ok_or_else(Failure::bad_handle)?;
+    drop(queue);
+    thread.join().map_err(|_| Failure::worker_stopped())
+}

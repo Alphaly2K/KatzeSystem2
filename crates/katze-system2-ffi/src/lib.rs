@@ -1,0 +1,313 @@
+//! Native C ABI for KatzeSystem2. See `include/katze_system2.h` for the contract.
+
+mod graphics;
+mod services;
+mod session;
+mod worker;
+
+use graphics::Render;
+use services::{Close, Host, Input, Open, ReadAt, Store};
+use session::Create;
+use std::{cell::RefCell, fmt::Display, mem::size_of, panic, ptr, slice};
+
+pub type Status = i32;
+pub type Handle = u64;
+const OK: Status = 0;
+const ABSENT: Status = 1;
+const INVALID: Status = -1;
+const VERSION: Status = -2;
+const HANDLE: Status = -3;
+const BUFFER: Status = -4;
+const RUNTIME: Status = -5;
+const REENTRANT: Status = -6;
+const INTERNAL: Status = -7;
+
+struct Failure(Status, String);
+type FfiResult<T> = Result<T, Failure>;
+
+impl Failure {
+    fn invalid(message: &'static str) -> Self {
+        Self(INVALID, message.into())
+    }
+
+    fn bad_handle() -> Self {
+        Self(HANDLE, "Unknown or destroyed session handle".into())
+    }
+
+    fn runtime(error: impl Display) -> Self {
+        Self(RUNTIME, error.to_string())
+    }
+
+    fn reentrant() -> Self {
+        Self(
+            REENTRANT,
+            "Session calls from a session callback are not supported".into(),
+        )
+    }
+
+    fn worker_stopped() -> Self {
+        Self(INTERNAL, "Session thread stopped unexpectedly".into())
+    }
+
+    fn internal() -> Self {
+        Self(INTERNAL, "Internal ABI error".into())
+    }
+}
+
+thread_local! {
+    static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn boundary(run: impl FnOnce() -> FfiResult<()>) -> Status {
+    match panic::catch_unwind(panic::AssertUnwindSafe(run)) {
+        Ok(Ok(())) => OK,
+        Ok(Err(Failure(code, message))) => {
+            let _ = LAST_ERROR.try_with(|last| *last.borrow_mut() = message);
+            code
+        }
+        Err(_) => {
+            let _ = LAST_ERROR.try_with(|last| *last.borrow_mut() = Failure::internal().1);
+            INTERNAL
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Bytes {
+    data: *const u8,
+    len: usize,
+}
+
+impl Bytes {
+    fn of(bytes: &[u8]) -> Self {
+        Self {
+            data: bytes.as_ptr(),
+            len: bytes.len(),
+        }
+    }
+
+    unsafe fn copy(self) -> FfiResult<Vec<u8>> {
+        Ok(unsafe { view(self.data, self.len)? }.to_vec())
+    }
+}
+
+fn check_span<T>(data: *const T, count: usize) -> FfiResult<()> {
+    if count > isize::MAX as usize / size_of::<T>()
+        || (count != 0 && (data.is_null() || !data.is_aligned()))
+    {
+        return Err(Failure::invalid("Invalid buffer pointer or length"));
+    }
+    Ok(())
+}
+
+unsafe fn view<'a, T>(data: *const T, count: usize) -> FfiResult<&'a [T]> {
+    check_span(data, count)?;
+    if count == 0 {
+        return Ok(&[]);
+    }
+    Ok(unsafe { slice::from_raw_parts(data, count) })
+}
+
+unsafe fn read_info<T: Copy>(info: *const T) -> FfiResult<T> {
+    check_span(info, 1)?;
+    let size = unsafe { info.cast::<u32>().read() } as usize;
+    if size < size_of::<T>() {
+        return Err(Failure::invalid("Input structure is too small"));
+    }
+    Ok(unsafe { info.read() })
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostV1 {
+    struct_size: u32,
+    reserved: u32,
+    context: u64,
+    open: Option<Open>,
+    read_at: Option<ReadAt>,
+    close: Option<Close>,
+    store: Option<Store>,
+    input: Option<Input>,
+    render: Option<Render>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CreateInfo {
+    struct_size: u32,
+    reserved: u32,
+    host: *const HostV1,
+    startup_xml: Bytes,
+    entry: Bytes,
+    game_defaults_xml: Bytes,
+    user_settings_xml: Bytes,
+    sound_definition_xml: Bytes,
+    sound_user_settings_xml: Bytes,
+    script_encoding: Bytes,
+    fonts: *const Bytes,
+    font_count: usize,
+    script_settings: Bytes,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FrameTime {
+    tick: u32,
+    increment: u32,
+    system_time_ms: u32,
+}
+
+#[repr(C)]
+struct SessionInfo {
+    width: u32,
+    height: u32,
+}
+
+#[repr(C)]
+pub struct ApiV1 {
+    abi_major: u32,
+    abi_minor: u32,
+    struct_size: u32,
+    reserved: u32,
+    copy_last_error: unsafe extern "C" fn(*mut u8, usize, *mut usize) -> Status,
+    create: unsafe extern "C" fn(*const CreateInfo, *mut Handle) -> Status,
+    destroy: extern "C" fn(Handle) -> Status,
+    session_info: unsafe extern "C" fn(Handle, *mut SessionInfo) -> Status,
+    step: unsafe extern "C" fn(Handle, *const FrameTime, *mut u32) -> Status,
+    present: extern "C" fn(Handle) -> Status,
+    mix_stereo: unsafe extern "C" fn(Handle, u32, *mut f32, usize) -> Status,
+}
+
+static API: ApiV1 = ApiV1 {
+    abi_major: 1,
+    abi_minor: 0,
+    struct_size: size_of::<ApiV1>() as u32,
+    reserved: 0,
+    copy_last_error,
+    create,
+    destroy,
+    session_info,
+    step,
+    present,
+    mix_stereo,
+};
+
+/// Query the table for the requested major version and required byte prefix.
+///
+/// # Safety
+/// `out` must point to writable, aligned storage for one table pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn katze_system2_get_api(
+    major: u32,
+    minimum_size: u32,
+    out: *mut *const ApiV1,
+) -> Status {
+    boundary(|| {
+        check_span(out, 1)?;
+        unsafe { out.write(ptr::null()) };
+        if major != API.abi_major || minimum_size > API.struct_size {
+            return Err(Failure(
+                VERSION,
+                "Unsupported ABI version or table size".into(),
+            ));
+        }
+        unsafe { out.write(&API) };
+        Ok(())
+    })
+}
+
+unsafe extern "C" fn copy_last_error(data: *mut u8, len: usize, required: *mut usize) -> Status {
+    if check_span(required, 1)
+        .and_then(|()| check_span(data, len))
+        .is_err()
+    {
+        return INVALID;
+    }
+    LAST_ERROR
+        .try_with(|last| {
+            let last = last.borrow();
+            unsafe { required.write(last.len()) };
+            if last.len() > len {
+                return BUFFER;
+            }
+            if !last.is_empty() {
+                unsafe { ptr::copy_nonoverlapping(last.as_ptr(), data, last.len()) };
+            }
+            OK
+        })
+        .unwrap_or(INTERNAL)
+}
+
+unsafe extern "C" fn create(info: *const CreateInfo, out: *mut Handle) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        check_span(out, 1)?;
+        unsafe { out.write(0) };
+        let info = unsafe { read_info(info)? };
+        let host = Host::new(unsafe { read_info(info.host)? })?;
+        let setup = unsafe { Create::copy(info)? };
+        let handle = worker::start(move || setup.start(host))?;
+        unsafe { out.write(handle) };
+        Ok(())
+    })
+}
+
+extern "C" fn destroy(handle: Handle) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        worker::stop(handle)
+    })
+}
+
+unsafe extern "C" fn session_info(handle: Handle, out: *mut SessionInfo) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        check_span(out, 1)?;
+        let size = worker::call(handle, |session| Ok(session.size))?;
+        unsafe {
+            out.write(SessionInfo {
+                width: size[0],
+                height: size[1],
+            })
+        };
+        Ok(())
+    })
+}
+
+unsafe extern "C" fn step(handle: Handle, time: *const FrameTime, flags: *mut u32) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        check_span(time, 1)?;
+        check_span(flags, 1)?;
+        let time = unsafe { time.read() };
+        let result = worker::call(handle, move |session| session.step(time))?;
+        unsafe { flags.write(result) };
+        Ok(())
+    })
+}
+
+extern "C" fn present(handle: Handle) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        worker::call(handle, session::Session::present)
+    })
+}
+
+unsafe extern "C" fn mix_stereo(handle: Handle, rate: u32, out: *mut f32, frames: usize) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        let count = frames
+            .checked_mul(2)
+            .ok_or_else(|| Failure::invalid("PCM frame count overflow"))?;
+        check_span(out, count)?;
+        if rate == 0 {
+            return Err(Failure::invalid("Sample rate must be positive"));
+        }
+        let pcm = worker::call(handle, move |session| session.mix(rate, count))?;
+        if count != 0 {
+            unsafe { ptr::copy_nonoverlapping(pcm.as_ptr(), out, count) };
+        }
+        Ok(())
+    })
+}

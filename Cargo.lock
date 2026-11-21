@@ -405,6 +405,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "katze-system2-ffi"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "katze-system2",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

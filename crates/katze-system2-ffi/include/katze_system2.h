@@ -1,0 +1,225 @@
+#ifndef KATZE_SYSTEM2_H
+#define KATZE_SYSTEM2_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define KATZE_ABI_MAJOR 1u
+#define KATZE_NO_TEXTURE UINT32_MAX
+
+typedef int32_t KatzeStatus;
+typedef uint64_t KatzeSession;
+enum {
+    KATZE_OK = 0,
+    KATZE_ABSENT = 1, /* Callback only: lookup miss or ordinary I/O failure. */
+    KATZE_E_INVALID = -1,
+    KATZE_E_VERSION = -2,
+    KATZE_E_HANDLE = -3,
+    KATZE_E_BUFFER = -4,
+    KATZE_E_RUNTIME = -5,
+    KATZE_E_REENTRANT = -6,
+    KATZE_E_INTERNAL = -7
+};
+
+typedef struct KatzeBytes {
+    const uint8_t *data;
+    size_t len;
+} KatzeBytes;
+
+enum { KATZE_NAME_CP932 = 1, KATZE_NAME_UTF16 = 2 };
+typedef struct KatzeName {
+    uint32_t encoding;
+    KatzeBytes bytes; /* No terminator. UTF-16 is native endian; len counts bytes. */
+} KatzeName;
+
+enum { KATZE_OPEN_RESOURCE = 1, KATZE_OPEN_SAVE = 2, KATZE_OPEN_FONT = 3 };
+enum {
+    KATZE_FILE = 1, KATZE_ARCHIVE = 2, KATZE_LOOSE_FIRST = 3, KATZE_ARCHIVE_FIRST = 4
+};
+typedef struct KatzeOpenRequest {
+    uint32_t kind;
+    uint32_t task_id; /* Used for saves. Zero otherwise. */
+    uint32_t mode; /* Lookup order for resources. Zero otherwise. */
+    KatzeName name;
+} KatzeOpenRequest;
+typedef struct KatzeSource {
+    uint64_t token;
+    uint64_t len;
+} KatzeSource;
+
+/* Success transfers one immutable snapshot, with one close per successful open.
+ * read_at fills up to capacity and returns its count. A short read is allowed.
+ * A zero count before the advertised end is a read failure. Return ABSENT from
+ * open for a miss. The host may choose any token, including zero. */
+typedef KatzeStatus (*KatzeOpen)(uint64_t context, const KatzeOpenRequest *, KatzeSource *);
+typedef KatzeStatus (*KatzeReadAt)(uint64_t context, uint64_t token, uint64_t offset,
+                                  uint8_t *output, size_t capacity, size_t *out_read);
+typedef void (*KatzeClose)(uint64_t context, uint64_t token);
+
+enum {
+    KATZE_SAVE_WRITE = 1, KATZE_SAVE_PRESERVE_TIME, KATZE_SAVE_REMOVE,
+    KATZE_SAVE_MODIFIED_TIME, KATZE_SAVE_MODIFIED_DATE, KATZE_CONFIG_MAIN,
+    KATZE_CONFIG_SOUND, KATZE_CONFIG_SCRIPT, KATZE_FILE_CREATE, KATZE_FILE_APPEND
+};
+typedef struct KatzeStoreRequest {
+    uint32_t operation;
+    uint32_t task_id;
+    KatzeName name;
+    KatzeBytes data;
+} KatzeStoreRequest;
+typedef struct KatzeStoreMetadata {
+    uint64_t filetime; /* Units of 100 ns from 1601-01-01 UTC. */
+    uint32_t local_date[6]; /* Year, month, day, hour, minute, second. */
+} KatzeStoreMetadata;
+/* Config operations use an empty name. FILE_CREATE truncates the named file.
+ * FILE_APPEND appends all supplied bytes and can create a missing file. */
+typedef KatzeStatus (*KatzeStore)(uint64_t context, const KatzeStoreRequest *,
+                                 KatzeStoreMetadata *);
+
+enum {
+    KATZE_INPUT_POLL = 1, KATZE_INPUT_POINTER, KATZE_INPUT_KEY, KATZE_INPUT_TAKE_WHEEL,
+    KATZE_INPUT_FOREGROUND, KATZE_INPUT_FINISH, KATZE_INPUT_COMMIT, KATZE_INPUT_HISTORY,
+    KATZE_INPUT_SHOW_CURSOR, KATZE_INPUT_CURSOR_VISIBLE, KATZE_INPUT_SET_POINTER,
+    KATZE_INPUT_CLEAR_KEYS, KATZE_INPUT_CANCEL_WHEEL_REPEAT, KATZE_INPUT_CLEAR_TOUCHES
+};
+typedef struct KatzeInputState {
+    uint32_t key;
+    uint32_t group;
+    uint32_t repeat;
+    int32_t x;
+    int32_t y;
+    uint32_t value;
+    uint8_t history[32];
+} KatzeInputState;
+/* Return OK after handling the operation. POINTER writes logical x, y, and
+ * active to value. KEY receives the logical key, group, and repeat request.
+ * Write the event mask to value and the initial repeat flag to repeat.
+ * TAKE_WHEEL writes the event mask and consumes pending events. FOREGROUND and
+ * CURSOR_VISIBLE write a flag to value. HISTORY writes the history buffer.
+ * SHOW_CURSOR reads value. SET_POINTER reads logical x and y. */
+typedef KatzeStatus (*KatzeInput)(uint64_t context, uint32_t operation, KatzeInputState *);
+
+enum { KATZE_FILTER_POINT = 0, KATZE_FILTER_LINEAR = 1 };
+enum { KATZE_ADDRESS_MIRROR = 0, KATZE_ADDRESS_WRAP = 1 };
+enum {
+    KATZE_BLEND_NORMAL = 0, KATZE_BLEND_ADDITIVE, KATZE_BLEND_PREMULTIPLIED,
+    KATZE_BLEND_MULTIPLY, KATZE_BLEND_INVERSE_DESTINATION, KATZE_BLEND_MULTIPLY_ADD
+};
+typedef struct KatzeVertex {
+    float position[3];
+    float reciprocal_w;
+    uint32_t argb;
+    float uv[2];
+} KatzeVertex;
+typedef struct KatzeTriangle {
+    KatzeVertex vertices[3];
+    uint32_t texture_index;
+    uint32_t filter;
+    uint32_t address[2];
+    uint32_t blend_mode; /* Unknown modes use normal blending. */
+    uint32_t clipped; /* Zero for no scissor. */
+    int32_t clip[4]; /* Inclusive left/top and exclusive right/bottom. */
+} KatzeTriangle;
+typedef struct KatzeTexture {
+    uint32_t width;
+    uint32_t height;
+    KatzeBytes bgra; /* Top-down, tightly packed BGRA8, straight alpha. */
+} KatzeTexture;
+typedef struct KatzeFrame {
+    uint32_t width;
+    uint32_t height;
+    const KatzeTriangle *triangles; /* In draw order. */
+    size_t triangle_count;
+    const KatzeTexture *textures; /* Indices are local to this callback. */
+    size_t texture_count;
+} KatzeFrame;
+
+enum { KATZE_RENDER_PRESENT = 1, KATZE_RENDER_READBACK = 2 };
+/* For PRESENT, draw to the host's presentation target. For READBACK, draw to
+ * a transparent target. If out_bgra is supplied, fill it with tightly packed
+ * top-down BGRA8 (width * height * 4 bytes). It may also be supplied on
+ * PRESENT for a screenshot. The frame and buffers expire on return. */
+typedef KatzeStatus (*KatzeRender)(uint64_t context, uint32_t purpose, const KatzeFrame *,
+                                  uint8_t *out_bgra, size_t out_len);
+
+typedef struct KatzeHostV1 {
+    uint32_t struct_size; /* sizeof(KatzeHostV1) */
+    uint32_t reserved; /* Zero. */
+    uint64_t context; /* Opaque host token. */
+    KatzeOpen open;
+    KatzeReadAt read_at;
+    KatzeClose close;
+    KatzeStore store; /* Optional persistence. */
+    KatzeInput input; /* Optional. Defaults to a focused device with no input. */
+    KatzeRender render; /* Optional for sessions that skip presentation and readback. */
+} KatzeHostV1;
+
+typedef struct KatzeCreateInfo {
+    uint32_t struct_size; /* sizeof(KatzeCreateInfo) */
+    uint32_t reserved; /* Zero. */
+    const KatzeHostV1 *host;
+    KatzeBytes startup_xml; /* UTF-8. Includes resource categories and logical size. */
+    KatzeBytes entry; /* CP932 script name before category resolution. */
+    KatzeBytes game_defaults_xml;
+    KatzeBytes user_settings_xml;
+    KatzeBytes sound_definition_xml;
+    KatzeBytes sound_user_settings_xml;
+    KatzeBytes script_encoding; /* Encoding label. Empty selects CP932. */
+    const KatzeBytes *fonts; /* Font files, in preference order. */
+    size_t font_count;
+    KatzeBytes script_settings; /* Optional snapshot from KATZE_CONFIG_SCRIPT. */
+} KatzeCreateInfo;
+
+typedef struct KatzeSessionInfo {
+    uint32_t width;
+    uint32_t height;
+} KatzeSessionInfo;
+typedef struct KatzeFrameTime {
+    uint32_t tick;
+    uint32_t increment;
+    uint32_t system_time_ms;
+} KatzeFrameTime;
+enum { KATZE_STEP_EXITED = 1, KATZE_STEP_LANGUAGE_REFRESHED = 2 };
+
+/* Calls block and can be made by any host thread. Calls accepted on one
+ * session execute serially. Different sessions can run concurrently.
+ * Callbacks run on the owning session thread, including during create and
+ * destroy. Callback code must keep its context alive through destroy (or a
+ * failed create), and must return normally. Callback code cannot call session
+ * functions or wait on any work that does. Callback arguments are valid only
+ * for the duration of the callback. Copy anything needed after return.
+ * destroy invalidates the handle, drains accepted session work, and releases
+ * all remaining sources before returning. Calls racing with it either execute
+ * or return E_HANDLE. Join host callers before unloading the library. */
+typedef struct KatzeApiV1 {
+    uint32_t abi_major;
+    uint32_t abi_minor;
+    uint32_t struct_size;
+    uint32_t reserved;
+    /* Last failure on this calling thread. UTF-8 without NUL. On E_BUFFER,
+     * writes the required size without consuming the message. */
+    KatzeStatus (*copy_last_error)(uint8_t *output, size_t capacity, size_t *required);
+    /* Copies input and the host table during the call. Zeroes out on failure. */
+    KatzeStatus (*create)(const KatzeCreateInfo *, KatzeSession *out);
+    KatzeStatus (*destroy)(KatzeSession);
+    KatzeStatus (*session_info)(KatzeSession, KatzeSessionInfo *out);
+    KatzeStatus (*step)(KatzeSession, const KatzeFrameTime *, uint32_t *out_flags);
+    KatzeStatus (*present)(KatzeSession);
+    /* Output has room for frames * 2 interleaved floats. Mix on a host producer
+     * thread and move the result to the device through a host buffer. */
+    KatzeStatus (*mix_stereo)(KatzeSession, uint32_t sample_rate, float *output, size_t frames);
+} KatzeApiV1;
+
+typedef KatzeStatus (*KatzeGetApi)(uint32_t major, uint32_t minimum_size, const KatzeApiV1 **out);
+/* Sole exported symbol. Returns a static immutable table for the library's
+ * lifetime. Pass sizeof the table prefix you use as minimum_size. */
+KatzeStatus katze_system2_get_api(uint32_t major, uint32_t minimum_size, const KatzeApiV1 **out);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

@@ -1,0 +1,244 @@
+/* POSIX host for the synthetic resources produced by fixtures.py. */
+#include "katze_system2.h"
+
+#include <assert.h>
+#include <dlfcn.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define BYTES(s) { (const uint8_t *)(s), sizeof(s) - 1 }
+
+static const KatzeApiV1 *api;
+
+typedef struct Host {
+    const char *root;
+    KatzeSession session;
+    pthread_t worker;
+    int worker_known;
+    size_t opened, closed;
+    size_t polls, presented, readbacks;
+    size_t triangles;
+    size_t writes;
+} Host;
+
+static Host *host_of(uint64_t context) {
+    Host *host = (Host *)(uintptr_t)context;
+    if (host->worker_known) {
+        assert(pthread_equal(host->worker, pthread_self()));
+    } else {
+        host->worker = pthread_self();
+        host->worker_known = 1;
+    }
+    return host;
+}
+
+static void must(KatzeStatus status) {
+    if (status == KATZE_OK) return;
+    if (!api) { fprintf(stderr, "API query status %d\n", status); abort(); }
+    size_t size = 0;
+    api->copy_last_error(NULL, 0, &size);
+    uint8_t *description = calloc(size + 1, 1);
+    assert(description);
+    api->copy_last_error(description, size, &size);
+    fprintf(stderr, "KatzeSystem2 status %d: %s\n", status, (char *)description);
+    free(description);
+    abort();
+}
+
+static int name_is(KatzeBytes name, const char *expected) {
+    return name.len == strlen(expected) && !memcmp(name.data, expected, name.len);
+}
+
+static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request,
+                               KatzeSource *source) {
+    Host *host = host_of(context);
+    if (request->kind != KATZE_OPEN_RESOURCE || request->name.encoding != KATZE_NAME_CP932)
+        return KATZE_ABSENT;
+    const char *name = NULL;
+    if (name_is(request->name.bytes, "main.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "main.kcs";
+    } else if (name_is(request->name.bytes, "tone.ogg")) {
+        assert(request->mode == KATZE_LOOSE_FIRST);
+        name = "tone.ogg";
+    }
+    if (!name) return KATZE_ABSENT;
+    char path[1024];
+    int length = snprintf(path, sizeof(path), "%s/%s", host->root, name);
+    assert(length > 0 && (size_t)length < sizeof(path));
+    FILE *file = fopen(path, "rb");
+    if (!file) return KATZE_ABSENT;
+    assert(!fseek(file, 0, SEEK_END));
+    long end = ftell(file);
+    assert(end >= 0);
+    source->token = (uint64_t)(uintptr_t)file;
+    source->len = (uint64_t)end;
+    ++host->opened;
+    return KATZE_OK;
+}
+
+static KatzeStatus read_source(uint64_t context, uint64_t token, uint64_t offset,
+                               uint8_t *output, size_t capacity, size_t *count) {
+    host_of(context);
+    FILE *file = (FILE *)(uintptr_t)token;
+    assert(!fseek(file, (long)offset, SEEK_SET));
+    /* Exercise short reads on the script and sound snapshots. */
+    *count = fread(output, 1, capacity < 257 ? capacity : 257, file);
+    return ferror(file) ? KATZE_E_RUNTIME : KATZE_OK;
+}
+
+static void close_source(uint64_t context, uint64_t token) {
+    Host *host = host_of(context);
+    assert(!fclose((FILE *)(uintptr_t)token));
+    ++host->closed;
+}
+
+static KatzeStatus store(uint64_t context, const KatzeStoreRequest *request,
+                         KatzeStoreMetadata *metadata) {
+    Host *host = host_of(context);
+    (void)metadata;
+    assert(request->operation == KATZE_FILE_APPEND && request->task_id == 3);
+    assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "probe.log"));
+    assert(name_is(request->data, "host write\r\n"));
+    ++host->writes;
+    return KATZE_OK;
+}
+
+static KatzeStatus input(uint64_t context, uint32_t operation, KatzeInputState *state) {
+    Host *host = host_of(context);
+    if (operation == KATZE_INPUT_POLL) ++host->polls;
+    if (operation == KATZE_INPUT_KEY) state->repeat = 0;
+    return KATZE_OK;
+}
+
+/* Paint the solid triangles in the fixture and satisfy script readback. */
+static float edge(const KatzeVertex *a, const KatzeVertex *b, float x, float y) {
+    return (b->position[0] - a->position[0]) * (y - a->position[1])
+         - (b->position[1] - a->position[1]) * (x - a->position[0]);
+}
+
+static KatzeStatus render(uint64_t context, uint32_t purpose, const KatzeFrame *frame,
+                          uint8_t *output, size_t size) {
+    Host *host = host_of(context);
+    KatzeSessionInfo ignored;
+    assert(api->session_info(host->session, &ignored) == KATZE_E_REENTRANT);
+    assert(frame->width == 64 && frame->height == 48);
+    if (purpose == KATZE_RENDER_READBACK) ++host->readbacks;
+    else { assert(purpose == KATZE_RENDER_PRESENT); ++host->presented; }
+    uint8_t scratch[64 * 48 * 4] = {0};
+    if (output) assert(size == sizeof(scratch));
+    else assert(size == 0 && purpose == KATZE_RENDER_PRESENT);
+    for (size_t i = 0; i < frame->triangle_count; ++i) {
+        const KatzeTriangle *tri = &frame->triangles[i];
+        assert(tri->texture_index == KATZE_NO_TEXTURE);
+        const KatzeVertex *a = &tri->vertices[0], *b = &tri->vertices[1], *c = &tri->vertices[2];
+        for (uint32_t y = 0; y < frame->height; ++y) {
+            for (uint32_t x = 0; x < frame->width; ++x) {
+                float ab = edge(a, b, x + .5f, y + .5f);
+                float bc = edge(b, c, x + .5f, y + .5f);
+                float ca = edge(c, a, x + .5f, y + .5f);
+                if ((ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0)) {
+                    uint8_t *pixel = &scratch[(y * frame->width + x) * 4];
+                    for (unsigned channel = 0; channel < 4; ++channel)
+                        pixel[channel] = (uint8_t)(a->argb >> (8 * channel));
+                }
+            }
+        }
+    }
+    assert(frame->triangle_count > 0);
+    int painted = 0;
+    for (size_t i = 3; i < sizeof(scratch); i += 4) painted |= scratch[i];
+    assert(painted);
+    host->triangles += frame->triangle_count;
+    if (output) memcpy(output, scratch, size);
+    return KATZE_OK;
+}
+
+static void *step_on_host_thread(void *context) {
+    Host *host = context;
+    uint32_t flags = UINT32_MAX;
+    KatzeFrameTime time = { 1, 1, 16 };
+    must(api->step(host->session, &time, &flags));
+    assert(!(flags & KATZE_STEP_EXITED));
+    size_t needed = 99;
+    assert(api->copy_last_error(NULL, 0, &needed) == KATZE_OK && needed == 0);
+    return NULL;
+}
+
+static void *present_until_stopped(void *context) {
+    Host *host = context;
+    KatzeStatus status;
+    do { status = api->present(host->session); } while (status == KATZE_OK);
+    assert(status == KATZE_E_HANDLE);
+    return NULL;
+}
+
+int main(int argc, char *argv[]) {
+    if (argc != 3) {
+        fprintf(stderr, "usage: %s SHARED_LIBRARY FIXTURE_DIRECTORY\n", argv[0]);
+        return 2;
+    }
+    void *library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+    if (!library) { fprintf(stderr, "%s\n", dlerror()); return 1; }
+    KatzeGetApi get_api = (KatzeGetApi)dlsym(library, "katze_system2_get_api");
+    assert(get_api);
+    must(get_api(KATZE_ABI_MAJOR, sizeof(KatzeApiV1), &api));
+    assert(api->abi_major == 1 && api->abi_minor == 0 && api->struct_size >= sizeof(*api));
+    const KatzeApiV1 *unsupported = api;
+    assert(get_api(2, 0, &unsupported) == KATZE_E_VERSION && !unsupported);
+    assert(get_api(1, UINT32_MAX, &unsupported) == KATZE_E_VERSION && !unsupported);
+    size_t error_size;
+    assert(api->copy_last_error(NULL, 0, &error_size) == KATZE_E_BUFFER && error_size > 0);
+
+    Host host = { .root = argv[2] };
+    const KatzeHostV1 services = {
+        .struct_size = sizeof(services), .context = (uint64_t)(uintptr_t)&host,
+        .open = open_source, .read_at = read_source, .close = close_source,
+        .store = store, .input = input, .render = render,
+    };
+    const KatzeCreateInfo create = {
+        .struct_size = sizeof(create), .host = &services, .entry = BYTES("main"),
+        .startup_xml = BYTES("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                             "<document><SCREEN><width>64</width><height>48</height>"
+                             "</SCREEN><INT><int00><name>kcs</name><ext>kcs</ext>"
+                             "</int00><int01><name>tag</name><ext>tag</ext></int01></INT></document>"),
+    };
+    KatzeCreateInfo short_create = create;
+    short_create.struct_size = sizeof(uint32_t);
+    assert(api->create(&short_create, &host.session) == KATZE_E_INVALID && !host.session);
+    static const KatzeBytes missing_entry = BYTES("missing");
+    KatzeCreateInfo missing = create;
+    missing.entry = missing_entry;
+    assert(api->create(&missing, &host.session) == KATZE_E_RUNTIME && !host.session);
+    assert(host.opened == host.closed);
+    host.worker_known = 0;
+    must(api->create(&create, &host.session));
+    assert(!pthread_equal(host.worker, pthread_self()));
+    KatzeSessionInfo info;
+    must(api->session_info(host.session, &info));
+    assert(info.width == 64 && info.height == 48);
+
+    pthread_t caller;
+    assert(!pthread_create(&caller, NULL, step_on_host_thread, &host));
+    assert(!pthread_join(caller, NULL));
+    must(api->present(host.session));
+    float pcm[2048];
+    must(api->mix_stereo(host.session, 48000, pcm, sizeof(pcm) / (2 * sizeof(float))));
+    int nonzero = 0;
+    for (size_t i = 0; i < sizeof(pcm) / sizeof(float); ++i) nonzero |= pcm[i] != 0.0f;
+    assert(nonzero);
+    assert(api->copy_last_error(NULL, 0, &error_size) == KATZE_E_BUFFER && error_size > 0);
+
+    assert(!pthread_create(&caller, NULL, present_until_stopped, &host));
+    must(api->destroy(host.session));
+    assert(!pthread_join(caller, NULL));
+    assert(api->destroy(host.session) == KATZE_E_HANDLE);
+    assert(host.writes == 1);
+    assert(host.opened == 2 && host.closed == host.opened);
+    assert(host.presented && host.readbacks && host.triangles && host.polls);
+    assert(!dlclose(library));
+    puts("C host: version negotiation, worker isolation, file output, frame readback, PCM and shutdown passed");
+    return 0;
+}

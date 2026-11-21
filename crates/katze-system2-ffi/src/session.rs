@@ -1,0 +1,166 @@
+use super::{
+    CreateInfo, Failure, FfiResult, FrameTime,
+    graphics::PRESENT,
+    services::{Host, Resources},
+    view,
+};
+use katze_system2::{
+    host::{font::Fonts, graphics::Surface, resources::ArchiveConfig, storage::ScriptSettings},
+    session::{FrameOutcome, FrameTime as GameTime, GameRuntime, GameSetup},
+};
+
+pub(super) struct Create {
+    startup: Vec<u8>,
+    entry: Vec<u8>,
+    defaults: Vec<u8>,
+    user: Vec<u8>,
+    sound: Vec<u8>,
+    sound_user: Vec<u8>,
+    encoding: &'static encoding_rs::Encoding,
+    fonts: Vec<Vec<u8>>,
+    script_settings: Vec<u8>,
+}
+
+impl Create {
+    pub(super) unsafe fn copy(info: CreateInfo) -> FfiResult<Self> {
+        if info.reserved != 0 {
+            return Err(Failure::invalid("Create reserved field must be zero"));
+        }
+        if info.entry.len == 0 || info.startup_xml.len == 0 {
+            return Err(Failure::invalid("Entry name and startup XML are required"));
+        }
+        let encoding = if info.script_encoding.len == 0 {
+            encoding_rs::SHIFT_JIS
+        } else {
+            let label = unsafe { view(info.script_encoding.data, info.script_encoding.len)? };
+            encoding_rs::Encoding::for_label_no_replacement(label)
+                .ok_or_else(|| Failure::invalid("Unknown script encoding"))?
+        };
+        Ok(Self {
+            startup: unsafe { info.startup_xml.copy()? },
+            entry: unsafe { info.entry.copy()? },
+            defaults: unsafe { info.game_defaults_xml.copy()? },
+            user: unsafe { info.user_settings_xml.copy()? },
+            sound: unsafe { info.sound_definition_xml.copy()? },
+            sound_user: unsafe { info.sound_user_settings_xml.copy()? },
+            encoding,
+            fonts: unsafe { view(info.fonts, info.font_count)? }
+                .iter()
+                .map(|bytes| unsafe { bytes.copy() })
+                .collect::<FfiResult<_>>()?,
+            script_settings: unsafe { info.script_settings.copy()? },
+        })
+    }
+
+    pub(super) fn start(self, host: Host) -> FfiResult<Session> {
+        let mut setup = GameSetup::standard().map_err(Failure::runtime)?;
+        let optional = |bytes: &Vec<u8>| (!bytes.is_empty()).then_some(());
+        let size = setup
+            .configure_startup(
+                &self.startup,
+                optional(&self.defaults).map(|()| self.defaults.as_slice()),
+                optional(&self.user).map(|()| self.user.as_slice()),
+            )
+            .map_err(Failure::runtime)?;
+        let xml = std::str::from_utf8(&self.startup).map_err(Failure::runtime)?;
+        let archive = ArchiveConfig::from_xml(xml).map_err(Failure::runtime)?;
+        setup.set_archive_config(archive.clone());
+        setup
+            .set_game_resources(
+                Resources {
+                    host,
+                    archive,
+                    encoding: self.encoding,
+                },
+                &self.startup,
+                optional(&self.sound).map(|()| self.sound.as_slice()),
+                optional(&self.sound_user).map(|()| self.sound_user.as_slice()),
+            )
+            .map_err(Failure::runtime)?;
+        setup.configure_canvas(size).map_err(Failure::runtime)?;
+        setup.set_input_device(host).map_err(Failure::runtime)?;
+        setup.set_save_services(host);
+        if !self.script_settings.is_empty() {
+            setup.set_script_settings(
+                ScriptSettings::from_bytes(&self.script_settings).map_err(Failure::runtime)?,
+            );
+        }
+        if host.0.store.is_some() {
+            setup.set_file_services(host);
+            setup.set_configuration_services(host);
+        }
+        if host.0.render.is_some() {
+            setup.set_readback_backend(host);
+        }
+        #[cfg(feature = "builtin-mpeg")]
+        setup.set_movie_decoder_factory(katze_system2::movie::MpegDecoderFactory);
+        let mut fonts = Fonts::new();
+        fonts.set_resource_loader(move |name| host.open_font(name));
+        for font in self.fonts {
+            fonts.add_data(&font).map_err(Failure::runtime)?;
+        }
+        setup.set_fonts(fonts);
+        setup
+            .load_startup_language_tables()
+            .map_err(Failure::runtime)?;
+        let game = setup.start_game(&self.entry).map_err(Failure::runtime)?;
+        Ok(Session { game, host, size })
+    }
+}
+
+pub(super) struct Session {
+    game: GameRuntime,
+    host: Host,
+    pub(super) size: [u32; 2],
+}
+
+impl Session {
+    pub(super) fn step(&mut self, time: FrameTime) -> FfiResult<u32> {
+        let outcome = self
+            .game
+            .advance(GameTime {
+                tick: time.tick,
+                increment: time.increment,
+                system_time_ms: time.system_time_ms,
+            })
+            .map_err(Failure::runtime)?;
+        Ok(match outcome {
+            FrameOutcome::Running {
+                interface_language_refreshed,
+            } => u32::from(interface_language_refreshed) << 1,
+            FrameOutcome::Exited => 1,
+        })
+    }
+
+    pub(super) fn present(&mut self) -> FfiResult<()> {
+        self.game
+            .present_frame(|list, canvas, capture| {
+                if let Some(capture) = capture {
+                    let mut surface = Surface::new(self.size)?;
+                    self.host.render_frame(
+                        PRESENT,
+                        list,
+                        canvas,
+                        self.size,
+                        surface.pixels_mut(),
+                    )?;
+                    capture.write_bgra(self.size, surface.stride(), surface.pixels())?;
+                } else {
+                    self.host
+                        .render_frame(PRESENT, list, canvas, self.size, &mut [])?;
+                }
+                Ok(())
+            })
+            .map_err(Failure::runtime)
+    }
+
+    pub(super) fn mix(&mut self, rate: u32, count: usize) -> FfiResult<Vec<f32>> {
+        let mut buffer = Vec::new();
+        buffer.try_reserve_exact(count).map_err(Failure::runtime)?;
+        buffer.resize(count, 0.);
+        self.game
+            .mix_audio_stereo(rate, &mut buffer)
+            .map_err(Failure::runtime)?;
+        Ok(buffer)
+    }
+}

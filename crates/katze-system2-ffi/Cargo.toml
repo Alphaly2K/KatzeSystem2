@@ -1,0 +1,18 @@
+[package]
+name = "katze-system2-ffi"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.87"
+license-file = "../../LICENSE"
+description = "Versioned C interface for the KatzeSystem2 runtime"
+repository = "https://github.com/Alphaly2K/KatzeSystem2"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+builtin-mpeg = ["katze-system2/builtin-mpeg"]
+
+[dependencies]
+katze-system2 = { path = "../..", version = "0.1.0" }
+encoding_rs = "0.8.35"
