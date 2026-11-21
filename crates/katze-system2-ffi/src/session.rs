@@ -52,7 +52,11 @@ impl Create {
         })
     }
 
-    pub(super) fn start(self, host: Host) -> FfiResult<Session> {
+    pub(super) fn start(
+        self,
+        host: Host,
+        movie: Option<super::movie::Factory>,
+    ) -> FfiResult<Session> {
         let mut setup = GameSetup::standard().map_err(Failure::runtime)?;
         let optional = |bytes: &Vec<u8>| (!bytes.is_empty()).then_some(());
         let size = setup
@@ -92,8 +96,12 @@ impl Create {
         if host.0.render.is_some() {
             setup.set_readback_backend(host);
         }
-        #[cfg(feature = "builtin-mpeg")]
-        setup.set_movie_decoder_factory(katze_system2::movie::MpegDecoderFactory);
+        if let Some(movie) = movie {
+            setup.set_movie_decoder_factory(movie);
+        } else {
+            #[cfg(feature = "builtin-mpeg")]
+            setup.set_movie_decoder_factory(katze_system2::movie::MpegDecoderFactory);
+        }
         let mut fonts = Fonts::new();
         fonts.set_resource_loader(move |name| host.open_font(name));
         for font in self.fonts {

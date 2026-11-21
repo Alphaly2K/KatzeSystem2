@@ -182,6 +182,49 @@ typedef struct KatzeCreateInfo {
     KatzeBytes script_settings; /* Optional snapshot from KATZE_CONFIG_SCRIPT. */
 } KatzeCreateInfo;
 
+typedef struct KatzeMovieInput {
+    uint64_t len;
+    const void *source;
+    KatzeStatus (*read_at)(const void *source, uint64_t offset, uint8_t *output,
+                           size_t capacity, size_t *out_read);
+} KatzeMovieInput;
+
+typedef struct KatzeMovieMetadata {
+    uint32_t width;
+    uint32_t height;
+    uint32_t sample_rate; /* Zero for a movie without audio. */
+    double frame_rate;
+    double duration; /* Seconds, or zero if unknown. */
+} KatzeMovieMetadata;
+
+typedef struct KatzeMovieOutput {
+    double decoded_until; /* Advances on each successful step before EOF. */
+    double video_time; /* Presentation time in seconds from stream start. */
+    double audio_time;
+    KatzeBytes video_bgra; /* Optional, tightly packed, top-down BGRA8. */
+    const float *pcm; /* Optional interleaved stereo at the declared sample rate. */
+    size_t pcm_samples; /* Total number of floats, up to 16,777,216. */
+    uint32_t ended;
+} KatzeMovieOutput;
+
+/* Copy the input descriptor during open if needed in later callbacks. Its
+ * source and read_at are valid until the matching close returns, and can be
+ * used only during movie callbacks. read_at allows short reads. A successful
+ * open transfers one decoder token, released by exactly one close. A zero
+ * token is valid. Leave video or PCM length zero when no new data is ready.
+ * Output buffers must remain valid until the next callback for that decoder. */
+typedef struct KatzeMovieHostV1 {
+    uint32_t struct_size; /* sizeof(KatzeMovieHostV1) */
+    uint32_t reserved; /* Zero. */
+    uint64_t context;
+    KatzeStatus (*open)(uint64_t context, const KatzeMovieInput *, uint64_t *out_token,
+                        KatzeMovieMetadata *out);
+    KatzeStatus (*advance)(uint64_t context, uint64_t token, double seconds,
+                           KatzeMovieOutput *out);
+    KatzeStatus (*rewind)(uint64_t context, uint64_t token);
+    void (*close)(uint64_t context, uint64_t token);
+} KatzeMovieHostV1;
+
 typedef struct KatzeSessionInfo {
     uint32_t width;
     uint32_t height;
@@ -220,6 +263,10 @@ typedef struct KatzeApiV1 {
     /* Output has room for frames * 2 interleaved floats. Mix on a host producer
      * thread and move the result to the device through a host buffer. */
     KatzeStatus (*mix_stereo)(KatzeSession, uint32_t sample_rate, float *output, size_t frames);
+    /* ABI 1.1. NULL uses the standard create behavior. The movie host table
+     * is copied, and its callbacks run on the owning session thread. */
+    KatzeStatus (*create_with_movie)(const KatzeCreateInfo *, const KatzeMovieHostV1 *,
+                                     KatzeSession *out);
 } KatzeApiV1;
 
 typedef KatzeStatus (*KatzeGetApi)(uint32_t major, uint32_t minimum_size, const KatzeApiV1 **out);

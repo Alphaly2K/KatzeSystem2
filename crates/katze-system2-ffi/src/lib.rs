@@ -1,11 +1,13 @@
 //! Native C ABI for KatzeSystem2. See `include/katze_system2.h` for the contract.
 
 mod graphics;
+mod movie;
 mod services;
 mod session;
 mod worker;
 
 use graphics::Render;
+use movie::MovieHostV1;
 use services::{Close, Host, Input, Open, ReadAt, Store};
 use session::Create;
 use std::{cell::RefCell, fmt::Display, mem::size_of, panic, ptr, slice};
@@ -73,7 +75,7 @@ fn boundary(run: impl FnOnce() -> FfiResult<()>) -> Status {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Bytes {
     data: *const u8,
     len: usize,
@@ -177,11 +179,13 @@ pub struct ApiV1 {
     step: unsafe extern "C" fn(Handle, *const FrameTime, *mut u32) -> Status,
     present: extern "C" fn(Handle) -> Status,
     mix_stereo: unsafe extern "C" fn(Handle, u32, *mut f32, usize) -> Status,
+    create_with_movie:
+        unsafe extern "C" fn(*const CreateInfo, *const MovieHostV1, *mut Handle) -> Status,
 }
 
 static API: ApiV1 = ApiV1 {
     abi_major: 1,
-    abi_minor: 0,
+    abi_minor: 1,
     struct_size: size_of::<ApiV1>() as u32,
     reserved: 0,
     copy_last_error,
@@ -191,6 +195,7 @@ static API: ApiV1 = ApiV1 {
     step,
     present,
     mix_stereo,
+    create_with_movie,
 };
 
 /// Query the table for the requested major version and required byte prefix.
@@ -240,6 +245,14 @@ unsafe extern "C" fn copy_last_error(data: *mut u8, len: usize, required: *mut u
 }
 
 unsafe extern "C" fn create(info: *const CreateInfo, out: *mut Handle) -> Status {
+    unsafe { create_with_movie(info, ptr::null(), out) }
+}
+
+unsafe extern "C" fn create_with_movie(
+    info: *const CreateInfo,
+    movie: *const MovieHostV1,
+    out: *mut Handle,
+) -> Status {
     boundary(|| {
         worker::check_caller()?;
         check_span(out, 1)?;
@@ -247,7 +260,10 @@ unsafe extern "C" fn create(info: *const CreateInfo, out: *mut Handle) -> Status
         let info = unsafe { read_info(info)? };
         let host = Host::new(unsafe { read_info(info.host)? })?;
         let setup = unsafe { Create::copy(info)? };
-        let handle = worker::start(move || setup.start(host))?;
+        let movie = (!movie.is_null())
+            .then(|| unsafe { movie::Factory::read(movie) })
+            .transpose()?;
+        let handle = worker::start(move || setup.start(host, movie))?;
         unsafe { out.write(handle) };
         Ok(())
     })

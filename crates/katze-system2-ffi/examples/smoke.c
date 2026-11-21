@@ -24,6 +24,10 @@ typedef struct Host {
     size_t file_opens, file_closes;
     size_t file_cursors[2];
     uint8_t file[8];
+    KatzeMovieInput movie_input;
+    size_t movie_opened, movie_closed, movie_frames, movie_presented, movie_rewinds;
+    double movie_time;
+    float movie_pcm[1600];
 } Host;
 
 static Host *host_of(uint64_t context) {
@@ -63,6 +67,12 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
     if (name_is(request->name.bytes, "main.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
         name = "main.kcs";
+    } else if (name_is(request->name.bytes, "movie.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "movie.kcs";
+    } else if (name_is(request->name.bytes, "sample.movie")) {
+        assert(request->mode == KATZE_LOOSE_FIRST);
+        name = "sample.movie";
     } else if (name_is(request->name.bytes, "tone.ogg")) {
         assert(request->mode == KATZE_LOOSE_FIRST);
         name = "tone.ogg";
@@ -140,6 +150,66 @@ static KatzeStatus input(uint64_t context, uint32_t operation, KatzeInputState *
     return KATZE_OK;
 }
 
+static const uint8_t movie_bgra[16] = {
+    0x11, 0x22, 0x33, 0xff, 0x11, 0x22, 0x33, 0xff,
+    0x11, 0x22, 0x33, 0xff, 0x11, 0x22, 0x33, 0xff
+};
+
+static KatzeStatus open_movie(uint64_t context, const KatzeMovieInput *input,
+                              uint64_t *token, KatzeMovieMetadata *metadata) {
+    Host *host = host_of(context);
+    static const char expected[] = "synthetic movie resource";
+    uint8_t bytes[sizeof(expected) - 1];
+    size_t read = 0;
+    assert(input->len == sizeof(bytes));
+    must(input->read_at(input->source, 0, bytes, sizeof(bytes), &read));
+    assert(read == sizeof(bytes) && !memcmp(bytes, expected, read));
+    host->movie_input = *input;
+    *token = 0;
+    *metadata = (KatzeMovieMetadata){ 2, 2, 48000, 60.0, 0.1 };
+    ++host->movie_opened;
+    for (size_t i = 0; i < sizeof(host->movie_pcm) / sizeof(float); i += 2) {
+        host->movie_pcm[i] = .25f;
+        host->movie_pcm[i + 1] = -.25f;
+    }
+    return KATZE_OK;
+}
+
+static KatzeStatus advance_movie(uint64_t context, uint64_t token, double seconds,
+                                 KatzeMovieOutput *output) {
+    Host *host = host_of(context);
+    assert(token == 0 && seconds > 0.0);
+    double start = host->movie_time;
+    host->movie_time += seconds;
+    *output = (KatzeMovieOutput){
+        .decoded_until = host->movie_time, .video_time = start, .audio_time = start,
+        .video_bgra = { movie_bgra, sizeof(movie_bgra) },
+        .pcm = host->movie_pcm, .pcm_samples = sizeof(host->movie_pcm) / sizeof(float),
+        .ended = host->movie_time >= 0.1,
+    };
+    ++host->movie_frames;
+    return KATZE_OK;
+}
+
+static KatzeStatus rewind_movie(uint64_t context, uint64_t token) {
+    Host *host = host_of(context);
+    assert(token == 0);
+    host->movie_time = 0.0;
+    ++host->movie_rewinds;
+    return KATZE_OK;
+}
+
+static void close_movie(uint64_t context, uint64_t token) {
+    Host *host = host_of(context);
+    assert(token == 0);
+    uint8_t byte;
+    size_t read;
+    KatzeMovieInput *input = &host->movie_input;
+    must(input->read_at(input->source, input->len - 1, &byte, 1, &read));
+    assert(read == 1 && byte == 'e');
+    ++host->movie_closed;
+}
+
 /* Paint the solid triangles in the fixture and satisfy script readback. */
 static float edge(const KatzeVertex *a, const KatzeVertex *b, float x, float y) {
     return (b->position[0] - a->position[0]) * (y - a->position[1])
@@ -152,6 +222,17 @@ static KatzeStatus render(uint64_t context, uint32_t purpose, const KatzeFrame *
     KatzeSessionInfo ignored;
     assert(api->session_info(host->session, &ignored) == KATZE_E_REENTRANT);
     assert(frame->width == 64 && frame->height == 48);
+    if (host->movie_opened) {
+        assert(purpose == KATZE_RENDER_PRESENT && !output && !size);
+        if (frame->texture_count) {
+            assert(frame->texture_count == 1);
+            assert(frame->textures[0].width == 2 && frame->textures[0].height == 2);
+            KatzeBytes pixels = frame->textures[0].bgra;
+            assert(pixels.len == sizeof(movie_bgra) && !memcmp(pixels.data, movie_bgra, pixels.len));
+            ++host->movie_presented;
+        }
+        return KATZE_OK;
+    }
     if (purpose == KATZE_RENDER_READBACK) ++host->readbacks;
     else { assert(purpose == KATZE_RENDER_PRESENT); ++host->presented; }
     uint8_t scratch[64 * 48 * 4] = {0};
@@ -211,8 +292,11 @@ int main(int argc, char *argv[]) {
     if (!library) { fprintf(stderr, "%s\n", dlerror()); return 1; }
     KatzeGetApi get_api = (KatzeGetApi)dlsym(library, "katze_system2_get_api");
     assert(get_api);
-    must(get_api(KATZE_ABI_MAJOR, sizeof(KatzeApiV1), &api));
-    assert(api->abi_major == 1 && api->abi_minor == 0 && api->struct_size >= sizeof(*api));
+    must(get_api(KATZE_ABI_MAJOR, offsetof(KatzeApiV1, create_with_movie), &api));
+    const KatzeApiV1 *extended;
+    must(get_api(KATZE_ABI_MAJOR, sizeof(KatzeApiV1), &extended));
+    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 1 &&
+           api->struct_size >= sizeof(*api));
     const KatzeApiV1 *unsupported = api;
     assert(get_api(2, 0, &unsupported) == KATZE_E_VERSION && !unsupported);
     assert(get_api(1, UINT32_MAX, &unsupported) == KATZE_E_VERSION && !unsupported);
@@ -230,7 +314,8 @@ int main(int argc, char *argv[]) {
         .startup_xml = BYTES("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
                              "<document><SCREEN><width>64</width><height>48</height>"
                              "</SCREEN><INT><int00><name>kcs</name><ext>kcs</ext>"
-                             "</int00><int01><name>tag</name><ext>tag</ext></int01></INT></document>"),
+                             "</int00><int01><name>tag</name><ext>tag</ext></int01>"
+                             "<int02><name>movie</name><ext>movie</ext></int02></INT></document>"),
     };
     KatzeCreateInfo short_create = create;
     short_create.struct_size = sizeof(uint32_t);
@@ -266,7 +351,37 @@ int main(int argc, char *argv[]) {
     assert(!memcmp(host.file, "XXSEtail", sizeof(host.file)));
     assert(host.opened == 2 && host.closed == host.opened);
     assert(host.presented && host.readbacks && host.triangles && host.polls);
+    Host playback = { .root = argv[2] };
+    KatzeHostV1 movie_services = services;
+    movie_services.context = (uint64_t)(uintptr_t)&playback;
+    KatzeCreateInfo movie_create = create;
+    static const KatzeBytes movie_entry = BYTES("movie");
+    movie_create.entry = movie_entry;
+    movie_create.host = &movie_services;
+    KatzeMovieHostV1 movie = {
+        .struct_size = sizeof(movie), .context = movie_services.context,
+        .open = open_movie, .advance = advance_movie, .rewind = rewind_movie, .close = close_movie,
+    };
+    KatzeMovieHostV1 invalid_movie = movie;
+    invalid_movie.close = NULL;
+    assert(api->create_with_movie(&movie_create, &invalid_movie, &playback.session) == KATZE_E_INVALID);
+    assert(playback.session == 0 && playback.opened == 0);
+    must(api->create_with_movie(&movie_create, &movie, &playback.session));
+    nonzero = 0;
+    for (uint32_t tick = 1; tick <= 20; ++tick) {
+        KatzeFrameTime time = { tick, 1, 17 * tick };
+        uint32_t flags;
+        must(api->step(playback.session, &time, &flags));
+        assert(!(flags & KATZE_STEP_EXITED));
+        must(api->present(playback.session));
+        must(api->mix_stereo(playback.session, 48000, pcm, 800));
+        for (size_t i = 0; i < 1600; ++i) nonzero |= pcm[i] != 0.0f;
+    }
+    assert(nonzero && playback.movie_frames && playback.movie_presented && playback.movie_rewinds);
+    must(api->destroy(playback.session));
+    assert(playback.movie_opened == 1 && playback.movie_closed == 1);
+    assert(playback.opened == 2 && playback.closed == playback.opened);
     assert(!dlclose(library));
-    puts("C host: version negotiation, worker isolation, file output, frame readback, PCM and shutdown passed");
+    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM and shutdown passed");
     return 0;
 }

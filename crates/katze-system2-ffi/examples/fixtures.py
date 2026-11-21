@@ -18,7 +18,7 @@ def native(index, *args):
     return b"".join(instruction(0x25, arg) for arg in args) + instruction(0x2B, index, 4 * len(args))
 
 
-def with_file_handle(index, handle_address, *args):
+def with_handle(index, handle_address, *args):
     return (b"".join(instruction(0x25, arg) for arg in args)
             + b"\x25\x13" + words(handle_address)
             + instruction(0x2B, index, 4 * (len(args) + 1)))
@@ -46,24 +46,37 @@ code = b"".join([
     instruction(0x26, 12),
     native(29, 128, 144),
     instruction(0x26, 16),
-    with_file_handle(31, 12, 160, 1, 4),
+    with_handle(31, 12, 160, 1, 4),
     instruction(0x26, 20),
-    with_file_handle(31, 16, 176, 1, 4),
+    with_handle(31, 16, 176, 1, 4),
     instruction(0x26, 24),
-    with_file_handle(31, 12, 192, 1, 4),
+    with_handle(31, 12, 192, 1, 4),
     instruction(0x26, 28),
-    with_file_handle(32, 12),
+    with_handle(32, 12),
     instruction(0x3B),
 ])
 strings = [(64, b"plane"), (80, b"tone.ogg"), (96, b"probe.log"),
            (112, b"host write"), (128, b"transfer.bin"), (144, b"wr"),
            (160, b"BASE"), (176, b"XXXX"), (192, b"tail")]
-pointers = bytearray()
-text = bytearray()
-for address, value in strings:
-    pointers.extend(words(len(strings) * 8 + len(text), address))
-    text.extend(value + b"\0")
-init = pointers + text
-a, b = len(code), len(init)
-header = b"KCS\0" + words(2, 0, 52, a, 52 + a, len(strings), b, 256, 128, 52 + a + b, 0, a + b)
-(root / "main.kcs").write_bytes(header + zlib.compress(code + init))
+def kcs(code, strings):
+    pointers = bytearray()
+    text = bytearray()
+    for address, value in strings:
+        pointers.extend(words(len(strings) * 8 + len(text), address))
+        text.extend(value + b"\0")
+    init = pointers + text
+    a, b = len(code), len(init)
+    header = b"KCS\0" + words(2, 0, 52, a, 52 + a, len(strings), b, 256, 128, 52 + a + b, 0, a + b)
+    return header + zlib.compress(code + init)
+
+
+(root / "main.kcs").write_bytes(kcs(code, strings))
+movie = b"".join([
+    native(265, 64),
+    instruction(0x26, 0),
+    b"\x25\x13" + words(0) + instruction(0x25, 2) + instruction(0x2B, 266, 8),
+    instruction(0x26, 4),
+    instruction(0x3B),
+])
+(root / "movie.kcs").write_bytes(kcs(movie, [(64, b"sample.movie")]))
+(root / "sample.movie").write_bytes(b"synthetic movie resource")
