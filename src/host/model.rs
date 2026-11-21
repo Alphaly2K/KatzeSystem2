@@ -114,6 +114,11 @@ pub trait ModelPlayer {
         Ok(false)
     }
 
+    /// Apply a selection change with an explicit transition policy.
+    fn set_selection_options(&mut self, options: &[u8], _transition: bool) -> Result<bool> {
+        self.set_options(options)
+    }
+
     /// Read the selected model's default body difference keys. The runtime
     /// caches these after a selection change until the script overrides them.
     /// Return bytes in the original encoding, without a trailing NUL.

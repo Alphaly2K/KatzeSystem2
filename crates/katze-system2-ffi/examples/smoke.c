@@ -381,8 +381,9 @@ static KatzeStatus model_attribute(uint64_t context, uint64_t token, uint32_t in
     return KATZE_OK;
 }
 
-static KatzeStatus set_model_options(uint64_t context, uint64_t token, KatzeBytes options) {
+static KatzeStatus set_model_options(uint64_t context, uint64_t token, KatzeBytes options, uint32_t transition) {
     Host *host = host_of(context);
+    assert(transition == (host->model_controls == 4 ? 1u : 0u));
     assert(token == 17 && name_is(options, "6,,9"));
     ++host->model_options;
     return KATZE_OK;
@@ -1015,7 +1016,7 @@ int main(int argc, char *argv[]) {
         must(api->step(actor.session, &time, &flags));
         must(api->present(actor.session));
     }
-    assert(actor.model_opened == 1 && actor.model_controls == 5 && actor.model_presented > 0);
+    assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 5 && actor.model_presented > 0);
     must(api->destroy(actor.session));
     assert(actor.model_closed == 1 && actor.opened == actor.closed);
     Host window = { .root = argv[2] };

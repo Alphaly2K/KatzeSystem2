@@ -299,7 +299,7 @@ typedef struct KatzeModelHost {
     uint32_t reserved; /* Zero. */
     uint64_t context;
     KatzeStatus (*open)(uint64_t context, const KatzeModelInput *, uint64_t *out_token);
-    KatzeStatus (*set_options)(uint64_t context, uint64_t token, KatzeBytes options);
+    KatzeStatus (*set_options)(uint64_t context, uint64_t token, KatzeBytes options, uint32_t transition);
     KatzeStatus (*set_body_options)(uint64_t context, uint64_t token, KatzeBytes options);
     KatzeStatus (*set_effects_mode)(uint64_t context, uint64_t token, uint32_t mode);
     KatzeStatus (*set_tone)(uint64_t context, uint64_t token, const uint32_t rgb_percent[3]);

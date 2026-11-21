@@ -305,6 +305,19 @@ impl ModelPlayer for Player {
         self.update_action(1)
     }
 
+    fn set_selection_options(&mut self, options: &[u8], transition: bool) -> Result<bool> {
+        self.sync_configuration()?;
+        if self.capabilities & LOAD_TRANSITIONS != 0
+            && !self.request_words(b'L', &[u32::from(transition)])?
+        {
+            return Err(Error::new(
+                0,
+                "Model host rejected the load transition setting",
+            ));
+        }
+        self.set_options(options)
+    }
+
     fn set_options(&mut self, options: &[u8]) -> Result<bool> {
         self.sync_configuration()?;
         self.input.write_all(b"O").map_err(host_error)?;

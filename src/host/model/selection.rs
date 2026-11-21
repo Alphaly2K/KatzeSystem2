@@ -70,6 +70,12 @@ impl<'a> ModelSelection<'a> {
         })
     }
 
+    pub(crate) fn same_source(&self, other: &Self) -> bool {
+        self.profile.eq_ignore_ascii_case(other.profile)
+            && self.body.eq_ignore_ascii_case(other.body)
+            && self.motion.eq_ignore_ascii_case(other.motion)
+    }
+
     /// Resolve and open the PSZ selected by the profile with loose resources
     /// taking precedence. A missing profile, body or PSZ returns `None`.
     pub fn open(self, resources: &mut dyn ResourceServices) -> Result<Option<ModelSource>> {

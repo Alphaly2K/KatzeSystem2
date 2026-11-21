@@ -1,7 +1,7 @@
 use super::{Drawable, Drawables, PlaneObject};
 use crate::{
     Error, Result,
-    host::model::{ModelFrame, ModelPlayer},
+    host::model::{ModelFrame, ModelPlayer, ModelSelection},
     kcs::{Host, Interpreter},
     runtime::TaskObject,
     task::{Command, CommandBuffers, CommandOutcome, Control, TaskClock},
@@ -18,6 +18,7 @@ pub(crate) const ACTION_ACTIVE: u32 = 562;
 pub(super) struct ModelPlane {
     plane: PlaneObject,
     player: Option<Box<dyn ModelPlayer>>,
+    selection: Vec<u8>,
 }
 
 impl ModelPlane {
@@ -25,6 +26,7 @@ impl ModelPlane {
         Self {
             plane: PlaneObject::new(id),
             player: None,
+            selection: Vec::new(),
         }
     }
 
@@ -136,12 +138,27 @@ impl TaskObject for ModelPlane {
                     .as_deref()
                     .map(crate::resource::terminated)
                     .ok_or_else(|| Error::new(0, "缺少模型选择参数"))?;
-                self.player = if selection.is_empty() {
-                    None
-                } else {
-                    host.open_model(selection, command.data[0] != 0)?
+                let transition = command.data[0] != 0;
+                let reused = match (
+                    ModelSelection::parse(&self.selection),
+                    ModelSelection::parse(selection),
+                    &mut self.player,
+                ) {
+                    (Some(previous), Some(next), Some(player)) if previous.same_source(&next) => {
+                        player.set_selection_options(next.options, transition)?
+                    }
+                    _ => false,
                 };
-                self.draw_frame(host, None)?;
+                if !reused {
+                    self.player = if selection.is_empty() {
+                        None
+                    } else {
+                        host.open_model(selection, transition)?
+                    };
+                    self.draw_frame(host, None)?;
+                }
+                self.selection.clear();
+                self.selection.extend_from_slice(selection);
             }
             ATTRIBUTE => {
                 let bytes = buffers

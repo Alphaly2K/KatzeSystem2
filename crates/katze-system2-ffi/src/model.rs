@@ -32,7 +32,7 @@ pub struct Output {
 }
 
 pub type Open = unsafe extern "C" fn(u64, *const Input, *mut u64) -> Status;
-pub type SetOptions = unsafe extern "C" fn(u64, u64, Bytes) -> Status;
+pub type SetOptions = unsafe extern "C" fn(u64, u64, Bytes, u32) -> Status;
 pub type SetMode = unsafe extern "C" fn(u64, u64, u32) -> Status;
 pub type SetTone = unsafe extern "C" fn(u64, u64, *const u32) -> Status;
 pub type Frame = unsafe extern "C" fn(u64, u64, u32, *mut Output) -> Status;
@@ -53,7 +53,7 @@ pub struct ModelHostCallbacks {
     context: u64,
     open: Option<Open>,
     set_options: Option<SetOptions>,
-    set_body_options: Option<SetOptions>,
+    set_body_options: Option<unsafe extern "C" fn(u64, u64, Bytes) -> Status>,
     set_effects_mode: Option<SetMode>,
     set_tone: Option<SetTone>,
     effects_active: Option<SetMode>,
@@ -252,12 +252,23 @@ impl ModelPlayer for Player {
     }
 
     fn set_options(&mut self, options: &[u8]) -> Result<bool> {
+        self.set_selection_options(options, true)
+    }
+
+    fn set_selection_options(&mut self, options: &[u8], transition: bool) -> Result<bool> {
         let callbacks = self.services.callbacks;
         let Some(set_options) = callbacks.set_options else {
             return Ok(false);
         };
         available(
-            unsafe { set_options(callbacks.context, self.token, Bytes::of(options)) },
+            unsafe {
+                set_options(
+                    callbacks.context,
+                    self.token,
+                    Bytes::of(options),
+                    u32::from(transition),
+                )
+            },
             "set options",
         )
     }

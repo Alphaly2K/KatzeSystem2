@@ -93,11 +93,7 @@ impl<F: ObjectFactory> Store<'_, F> {
                 ModelSelection::parse(selection),
                 self.resources.model_players.get_mut(&handle),
             ) {
-                (Some(current), Some(next), Some(player))
-                    if current.profile.eq_ignore_ascii_case(next.profile)
-                        && current.body.eq_ignore_ascii_case(next.body)
-                        && current.motion.eq_ignore_ascii_case(next.motion) =>
-                {
+                (Some(current), Some(next), Some(player)) if current.same_source(&next) => {
                     player.set_options(next.options)?
                 }
                 _ => false,
