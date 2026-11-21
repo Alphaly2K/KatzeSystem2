@@ -9,11 +9,11 @@ use std::collections::BTreeMap;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Vertex {
-    position: [f32; 3],
-    reciprocal_w: f32,
-    argb: u32,
-    uv: [f32; 2],
+pub struct Vertex {
+    pub(super) position: [f32; 3],
+    pub(super) reciprocal_w: f32,
+    pub(super) argb: u32,
+    pub(super) uv: [f32; 2],
 }
 
 #[repr(C)]

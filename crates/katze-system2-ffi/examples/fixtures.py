@@ -80,3 +80,16 @@ movie = b"".join([
 ])
 (root / "movie.kcs").write_bytes(kcs(movie, [(64, b"sample.movie")]))
 (root / "sample.movie").write_bytes(b"synthetic movie resource")
+
+particle = b"".join([
+    native(66, 16, 0, 64),
+    instruction(0x26, 0),
+    native(693, 4, 80, 112, 1, 0, 128),
+    instruction(0x26, 4),
+    native(272, 4),
+    native(273, 4),
+    native(272, 4),
+    instruction(0x3B),
+])
+(root / "particle.kcs").write_bytes(kcs(particle, [(64, b"effect"), (80, b"fx.eff")]))
+(root / "fx.eff").write_bytes(b"synthetic host effect")

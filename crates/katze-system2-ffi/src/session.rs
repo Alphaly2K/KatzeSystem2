@@ -56,6 +56,7 @@ impl Create {
         self,
         host: Host,
         movie: Option<super::movie::Factory>,
+        particle: Option<super::particle::Services>,
     ) -> FfiResult<Session> {
         let mut setup = GameSetup::standard().map_err(Failure::runtime)?;
         let optional = |bytes: &Vec<u8>| (!bytes.is_empty()).then_some(());
@@ -101,6 +102,9 @@ impl Create {
         } else {
             #[cfg(feature = "builtin-mpeg")]
             setup.set_movie_decoder_factory(katze_system2::movie::MpegDecoderFactory);
+        }
+        if let Some(particle) = particle {
+            setup.set_effect_services(particle);
         }
         let mut fonts = Fonts::new();
         fonts.set_resource_loader(move |name| host.open_font(name));

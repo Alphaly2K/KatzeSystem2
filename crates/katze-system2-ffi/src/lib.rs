@@ -2,12 +2,14 @@
 
 mod graphics;
 mod movie;
+mod particle;
 mod services;
 mod session;
 mod worker;
 
 use graphics::Render;
 use movie::MovieHostV1;
+use particle::ParticleHostV1;
 use services::{Close, Host, Input, Open, ReadAt, Store};
 use session::Create;
 use std::{cell::RefCell, fmt::Display, mem::size_of, panic, ptr, slice};
@@ -154,6 +156,15 @@ pub struct CreateInfo {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct ExtensionsV1 {
+    struct_size: u32,
+    reserved: u32,
+    movie: *const MovieHostV1,
+    particle: *const ParticleHostV1,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct FrameTime {
     tick: u32,
     increment: u32,
@@ -181,11 +192,13 @@ pub struct ApiV1 {
     mix_stereo: unsafe extern "C" fn(Handle, u32, *mut f32, usize) -> Status,
     create_with_movie:
         unsafe extern "C" fn(*const CreateInfo, *const MovieHostV1, *mut Handle) -> Status,
+    create_with_extensions:
+        unsafe extern "C" fn(*const CreateInfo, *const ExtensionsV1, *mut Handle) -> Status,
 }
 
 static API: ApiV1 = ApiV1 {
     abi_major: 1,
-    abi_minor: 1,
+    abi_minor: 2,
     struct_size: size_of::<ApiV1>() as u32,
     reserved: 0,
     copy_last_error,
@@ -196,6 +209,7 @@ static API: ApiV1 = ApiV1 {
     present,
     mix_stereo,
     create_with_movie,
+    create_with_extensions,
 };
 
 /// Query the table for the requested major version and required byte prefix.
@@ -245,12 +259,26 @@ unsafe extern "C" fn copy_last_error(data: *mut u8, len: usize, required: *mut u
 }
 
 unsafe extern "C" fn create(info: *const CreateInfo, out: *mut Handle) -> Status {
-    unsafe { create_with_movie(info, ptr::null(), out) }
+    unsafe { create_with_extensions(info, ptr::null(), out) }
 }
 
 unsafe extern "C" fn create_with_movie(
     info: *const CreateInfo,
     movie: *const MovieHostV1,
+    out: *mut Handle,
+) -> Status {
+    let extensions = ExtensionsV1 {
+        struct_size: size_of::<ExtensionsV1>() as u32,
+        reserved: 0,
+        movie,
+        particle: ptr::null(),
+    };
+    unsafe { create_with_extensions(info, &extensions, out) }
+}
+
+unsafe extern "C" fn create_with_extensions(
+    info: *const CreateInfo,
+    extensions: *const ExtensionsV1,
     out: *mut Handle,
 ) -> Status {
     boundary(|| {
@@ -259,11 +287,23 @@ unsafe extern "C" fn create_with_movie(
         unsafe { out.write(0) };
         let info = unsafe { read_info(info)? };
         let host = Host::new(unsafe { read_info(info.host)? })?;
+        let (mut movie, mut particle) = (None, None);
+        if !extensions.is_null() {
+            let extensions = unsafe { read_info(extensions)? };
+            if extensions.reserved != 0 {
+                return Err(Failure::invalid(
+                    "Extension table reserved field must be zero",
+                ));
+            }
+            if !extensions.movie.is_null() {
+                movie = Some(unsafe { movie::Factory::read(extensions.movie)? });
+            }
+            if !extensions.particle.is_null() {
+                particle = Some(unsafe { particle::Services::read(extensions.particle)? });
+            }
+        }
         let setup = unsafe { Create::copy(info)? };
-        let movie = (!movie.is_null())
-            .then(|| unsafe { movie::Factory::read(movie) })
-            .transpose()?;
-        let handle = worker::start(move || setup.start(host, movie))?;
+        let handle = worker::start(move || setup.start(host, movie, particle))?;
         unsafe { out.write(handle) };
         Ok(())
     })

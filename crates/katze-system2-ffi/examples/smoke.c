@@ -28,6 +28,8 @@ typedef struct Host {
     size_t movie_opened, movie_closed, movie_frames, movie_presented, movie_rewinds;
     double movie_time;
     float movie_pcm[1600];
+    size_t particle_opened, particle_closed, particle_started, particle_ticks, particle_stopped;
+    size_t particle_presented;
 } Host;
 
 static Host *host_of(uint64_t context) {
@@ -73,6 +75,12 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
     } else if (name_is(request->name.bytes, "sample.movie")) {
         assert(request->mode == KATZE_LOOSE_FIRST);
         name = "sample.movie";
+    } else if (name_is(request->name.bytes, "particle.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "particle.kcs";
+    } else if (name_is(request->name.bytes, "fx.eff")) {
+        assert(request->mode == KATZE_FILE);
+        name = "fx.eff";
     } else if (name_is(request->name.bytes, "tone.ogg")) {
         assert(request->mode == KATZE_LOOSE_FIRST);
         name = "tone.ogg";
@@ -210,6 +218,56 @@ static void close_movie(uint64_t context, uint64_t token) {
     ++host->movie_closed;
 }
 
+static KatzeStatus open_particle(uint64_t context, uint32_t task_id, KatzeBytes name,
+                                 KatzeBytes bytes, uint64_t *token) {
+    Host *host = host_of(context);
+    assert(task_id == 4 && name_is(name, "fx.eff"));
+    assert(name_is(bytes, "synthetic host effect"));
+    ++host->particle_opened;
+    *token = 21;
+    return KATZE_OK;
+}
+
+static KatzeStatus update_particle(uint64_t context, uint64_t token, uint32_t operation,
+                                   const KatzeParticleContext *scene, KatzeParticleFrame *frame) {
+    Host *host = host_of(context);
+    assert(token == 21 && frame->quad_count == 1 && frame->active);
+    assert(scene->parameters[0] == 0 && scene->surface_size[0] == 64 && scene->surface_size[1] == 48);
+    if (operation == KATZE_PARTICLE_START) {
+        assert(scene->elapsed == 0 && scene->delta == 0);
+        uint32_t random = scene->next_integer(scene->random);
+        assert(random != 0);
+        ++host->particle_started;
+    } else {
+        assert(operation == KATZE_PARTICLE_ADVANCE);
+        float random = scene->next_float(scene->random);
+        assert(random >= 0.0f && random <= 1.0f);
+        ++host->particle_ticks;
+    }
+    for (size_t i = 0; i < 4; ++i) {
+        KatzeVertex *vertex = &frame->quads[0][i];
+        vertex->position[0] = 8.0f * (float)(i & 1) - 4.0f;
+        vertex->position[1] = 8.0f * (float)(i >> 1) - 4.0f;
+        vertex->position[2] = 0.0f;
+        vertex->argb = 0xff205060;
+        vertex->reciprocal_w = 1.0f;
+    }
+    frame->flags[0] = 1;
+    frame->blend_mode = KATZE_BLEND_ADDITIVE;
+    if (host->particle_ticks > 2) frame->active = 0;
+    return KATZE_OK;
+}
+
+static void stop_particle(uint64_t context, uint64_t token) {
+    assert(token == 21);
+    ++host_of(context)->particle_stopped;
+}
+
+static void close_particle(uint64_t context, uint64_t token) {
+    assert(token == 21);
+    ++host_of(context)->particle_closed;
+}
+
 /* Paint the solid triangles in the fixture and satisfy script readback. */
 static float edge(const KatzeVertex *a, const KatzeVertex *b, float x, float y) {
     return (b->position[0] - a->position[0]) * (y - a->position[1])
@@ -230,6 +288,16 @@ static KatzeStatus render(uint64_t context, uint32_t purpose, const KatzeFrame *
             KatzeBytes pixels = frame->textures[0].bgra;
             assert(pixels.len == sizeof(movie_bgra) && !memcmp(pixels.data, movie_bgra, pixels.len));
             ++host->movie_presented;
+        }
+        return KATZE_OK;
+    }
+    if (host->particle_opened) {
+        assert(purpose == KATZE_RENDER_PRESENT && !output && !size);
+        for (size_t i = 0; i < frame->triangle_count; ++i) {
+            const KatzeTriangle *triangle = &frame->triangles[i];
+            assert(triangle->blend_mode == KATZE_BLEND_ADDITIVE);
+            assert(triangle->vertices[0].argb == 0xff205060);
+            ++host->particle_presented;
         }
         return KATZE_OK;
     }
@@ -295,7 +363,7 @@ int main(int argc, char *argv[]) {
     must(get_api(KATZE_ABI_MAJOR, offsetof(KatzeApiV1, create_with_movie), &api));
     const KatzeApiV1 *extended;
     must(get_api(KATZE_ABI_MAJOR, sizeof(KatzeApiV1), &extended));
-    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 1 &&
+    assert(api == extended && api->abi_major == 1 && api->abi_minor >= 2 &&
            api->struct_size >= sizeof(*api));
     const KatzeApiV1 *unsupported = api;
     assert(get_api(2, 0, &unsupported) == KATZE_E_VERSION && !unsupported);
@@ -315,7 +383,9 @@ int main(int argc, char *argv[]) {
                              "<document><SCREEN><width>64</width><height>48</height>"
                              "</SCREEN><INT><int00><name>kcs</name><ext>kcs</ext>"
                              "</int00><int01><name>tag</name><ext>tag</ext></int01>"
-                             "<int02><name>movie</name><ext>movie</ext></int02></INT></document>"),
+                             "<int02><name>movie</name><ext>movie</ext></int02>"
+                             "<int03><name>ptclpi</name><ext>eff</ext></int03>"
+                             "<int04><name>image</name><ext>hg3</ext></int04></INT></document>"),
     };
     KatzeCreateInfo short_create = create;
     short_create.struct_size = sizeof(uint32_t);
@@ -381,7 +451,34 @@ int main(int argc, char *argv[]) {
     must(api->destroy(playback.session));
     assert(playback.movie_opened == 1 && playback.movie_closed == 1);
     assert(playback.opened == 2 && playback.closed == playback.opened);
+    Host effect = { .root = argv[2] };
+    KatzeHostV1 effect_services = services;
+    effect_services.context = (uint64_t)(uintptr_t)&effect;
+    KatzeCreateInfo effect_create = create;
+    static const KatzeBytes effect_entry = BYTES("particle");
+    effect_create.entry = effect_entry;
+    effect_create.host = &effect_services;
+    KatzeParticleHostV1 particle = {
+        .struct_size = sizeof(particle), .context = effect_services.context,
+        .open = open_particle, .update = update_particle, .stop = stop_particle, .close = close_particle,
+    };
+    KatzeExtensionsV1 extensions = {
+        .struct_size = sizeof(extensions), .particle = &particle,
+    };
+    must(api->create_with_extensions(&effect_create, &extensions, &effect.session));
+    for (uint32_t tick = 1; tick <= 8; ++tick) {
+        KatzeFrameTime time = { tick, 1, 17 * tick };
+        uint32_t flags;
+        must(api->step(effect.session, &time, &flags));
+        assert(!(flags & KATZE_STEP_EXITED));
+        must(api->present(effect.session));
+    }
+    assert(effect.particle_started == 2 && effect.particle_stopped == 1);
+    assert(effect.particle_ticks == 3 && effect.particle_presented);
+    must(api->destroy(effect.session));
+    assert(effect.particle_opened == 1 && effect.particle_closed == 1);
+    assert(effect.opened == 2 && effect.closed == effect.opened);
     assert(!dlclose(library));
-    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM and shutdown passed");
+    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM, particles and shutdown passed");
     return 0;
 }

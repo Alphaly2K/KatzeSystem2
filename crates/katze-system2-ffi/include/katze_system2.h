@@ -225,6 +225,59 @@ typedef struct KatzeMovieHostV1 {
     void (*close)(uint64_t context, uint64_t token);
 } KatzeMovieHostV1;
 
+typedef struct KatzeParticleContext {
+    const uint32_t *parameters; /* 32 raw script values. */
+    uint32_t surface_size[2];
+    float texture_size[2];
+    float depth_offset;
+    float camera_depth;
+    uint32_t has_source;
+    uint32_t source_argb;
+    float source_position_2d[2];
+    float source_position_3d[3];
+    uint32_t elapsed;
+    uint32_t delta;
+    void *random;
+    uint32_t (*next_integer)(void *random);
+    float (*next_float)(void *random);
+} KatzeParticleContext;
+
+typedef struct KatzeParticleFrame {
+    KatzeVertex (*quads)[4];
+    float (*offsets)[4];
+    uint32_t *flags; /* Zero hides the corresponding quad. */
+    size_t quad_count;
+    uint32_t blend_mode;
+    uint32_t texture_address[2];
+    uint32_t active; /* Clear to end the effect and its script wait. */
+} KatzeParticleFrame;
+
+enum { KATZE_PARTICLE_START = 1, KATZE_PARTICLE_ADVANCE = 2 };
+/* Name and plugin bytes are borrowed during open. Return ABSENT for an
+ * unsupported plugin, or OK and a token, including zero. Each OK has one
+ * matching close. stop leaves the token available for another start.
+ * Update may change array elements and the scalar output fields. The three
+ * arrays have quad_count elements each. Their addresses, counts and random
+ * callbacks are valid only during the callback on the owning session thread. */
+typedef struct KatzeParticleHostV1 {
+    uint32_t struct_size; /* sizeof(KatzeParticleHostV1) */
+    uint32_t reserved; /* Zero. */
+    uint64_t context;
+    KatzeStatus (*open)(uint64_t context, uint32_t task_id, KatzeBytes name,
+                        KatzeBytes program, uint64_t *out_token);
+    KatzeStatus (*update)(uint64_t context, uint64_t token, uint32_t operation,
+                           const KatzeParticleContext *, KatzeParticleFrame *);
+    void (*stop)(uint64_t context, uint64_t token);
+    void (*close)(uint64_t context, uint64_t token);
+} KatzeParticleHostV1;
+
+typedef struct KatzeExtensionsV1 {
+    uint32_t struct_size; /* sizeof(KatzeExtensionsV1) */
+    uint32_t reserved; /* Zero. */
+    const KatzeMovieHostV1 *movie;
+    const KatzeParticleHostV1 *particle;
+} KatzeExtensionsV1;
+
 typedef struct KatzeSessionInfo {
     uint32_t width;
     uint32_t height;
@@ -267,6 +320,9 @@ typedef struct KatzeApiV1 {
      * is copied, and its callbacks run on the owning session thread. */
     KatzeStatus (*create_with_movie)(const KatzeCreateInfo *, const KatzeMovieHostV1 *,
                                      KatzeSession *out);
+    /* ABI 1.2. Tables are copied. NULL selects the default for that service. */
+    KatzeStatus (*create_with_extensions)(const KatzeCreateInfo *, const KatzeExtensionsV1 *,
+                                          KatzeSession *out);
 } KatzeApiV1;
 
 typedef KatzeStatus (*KatzeGetApi)(uint32_t major, uint32_t minimum_size, const KatzeApiV1 **out);
