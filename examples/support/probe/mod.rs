@@ -4,7 +4,15 @@ mod inspect;
 pub(super) use input::ScriptedDevice;
 pub(super) use inspect::inspect_runtime;
 
-use katze_system2::{Result, host::platform::WindowServices};
+use katze_system2::{
+    Result,
+    host::{
+        graphics::{
+            DrawList, FrameCanvas, GraphicsBackend, SequenceCapture, software::SoftwareBackend,
+        },
+        platform::WindowServices,
+    },
+};
 use std::collections::BTreeMap;
 
 pub(super) struct ProbeWindow {
@@ -23,6 +31,18 @@ impl WindowServices for ProbeWindow {
 
     fn confirm_close(&mut self) -> bool {
         true
+    }
+}
+
+pub(super) fn submit_sequence(
+    size: [u32; 2],
+) -> impl FnOnce(&DrawList, &mut FrameCanvas<'_>, Option<SequenceCapture<'_>>) -> Result<()> {
+    move |draw, canvas, capture| {
+        if let Some(capture) = capture {
+            let frame = SoftwareBackend.render(draw, canvas, size)?;
+            SoftwareBackend::submit_capture(capture, &frame)?;
+        }
+        Ok(())
     }
 }
 

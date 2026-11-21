@@ -1,4 +1,6 @@
-use super::{AudioStats, ProbeWindow, ScriptedDevice, input::StoryReplay, write_shot};
+use super::{
+    AudioStats, ProbeWindow, ScriptedDevice, input::StoryReplay, submit_sequence, write_shot,
+};
 use crate::support::{self, prepare_game};
 use katze_system2::{
     host::{
@@ -323,6 +325,7 @@ pub(crate) fn inspect_runtime(
         .transpose()?;
     let mut now = 0;
     let mut failure = None;
+    let record_sequence = std::env::var_os("KATZE_PROBE_SEQUENCE").is_some();
     let ticks = if replay.is_some() { 3 } else { 1 };
     for frame in 0..frames {
         now += ticks;
@@ -386,6 +389,9 @@ pub(crate) fn inspect_runtime(
                     elapsed.as_secs_f64() * 1000.
                 );
             }
+        }
+        if record_sequence && runtime.wants_sequence_capture() {
+            runtime.present_frame(submit_sequence(surface))?;
         }
         let mut buffer = [0.; 4800];
         let pcm = &mut buffer[..(ticks as usize * 800 * 2)];

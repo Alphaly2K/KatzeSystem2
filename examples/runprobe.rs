@@ -10,7 +10,9 @@ use katze_system2::{
     host::graphics::{GraphicsBackend, software::SoftwareBackend},
     session::{FrameOutcome, FrameTime},
 };
-use probe::{AudioStats, ProbeWindow, ScriptedDevice, inspect_runtime, write_shot};
+use probe::{
+    AudioStats, ProbeWindow, ScriptedDevice, inspect_runtime, submit_sequence, write_shot,
+};
 use support::{load_game, prepare_game};
 
 fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
@@ -24,7 +26,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let inspect = std::env::vars_os().any(|(key, value)| {
         let key = key.to_string_lossy();
         match key.as_ref() {
-            "KATZE_PROBE_CLICKS" | "KATZE_PROBE_AUDIO_STATS" => false,
+            "KATZE_PROBE_CLICKS" | "KATZE_PROBE_AUDIO_STATS" | "KATZE_PROBE_SEQUENCE" => false,
             "KATZE_PROBE_SHOT" => value.to_string_lossy().ends_with("@canvas"),
             _ => key.starts_with("KATZE_PROBE_"),
         }
@@ -57,6 +59,7 @@ fn run_session(
     let mut audio = std::env::var_os("KATZE_PROBE_AUDIO_STATS")
         .is_some()
         .then(AudioStats::default);
+    let record_sequence = std::env::var_os("KATZE_PROBE_SEQUENCE").is_some();
     for round in 0..frames {
         let tick = round + 1;
         let outcome = session.advance(FrameTime {
@@ -67,6 +70,9 @@ fn run_session(
         diagnostics.report(session.take_script_messages());
         if outcome? == FrameOutcome::Exited || session.process_window_requests(&mut window)? {
             break;
+        }
+        if record_sequence {
+            session.present_frame(submit_sequence(size))?;
         }
         let mut pcm = [0.; 1600];
         session.mix_audio_stereo(48_000, &mut pcm)?;
