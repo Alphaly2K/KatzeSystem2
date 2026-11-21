@@ -57,14 +57,20 @@ impl EffectServices for ParticleHost {
             framed: false,
         };
         let mut status = [0];
-        player.output.read_exact(&mut status).map_err(host_error)?;
+        if let Err(error) = player.output.read_exact(&mut status) {
+            let _ = player.child.kill();
+            return Err(host_error(error));
+        }
         match status[0] {
             0 => Ok(None),
             1 | 2 => {
                 player.framed = status[0] == 2;
                 Ok(Some(Box::new(player)))
             }
-            _ => Err(Error::new(0, "Invalid particle host response")),
+            _ => {
+                let _ = player.child.kill();
+                Err(Error::new(0, "Invalid particle host response"))
+            }
         }
     }
 }
@@ -79,6 +85,19 @@ struct Player {
 
 impl Player {
     fn update(
+        &mut self,
+        operation: u8,
+        context: ParticleContext<'_>,
+        frame: ParticleFrame<'_>,
+    ) -> Result<()> {
+        let result = self.exchange_frame(operation, context, frame);
+        if result.is_err() {
+            let _ = self.child.kill();
+        }
+        result
+    }
+
+    fn exchange_frame(
         &mut self,
         operation: u8,
         context: ParticleContext<'_>,
