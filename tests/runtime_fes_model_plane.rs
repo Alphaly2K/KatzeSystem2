@@ -327,6 +327,91 @@ wait 100
 }
 
 #[test]
+fn model_body_resend_uses_current_defaults_until_explicitly_overridden() {
+    struct DefaultModels(Rc<RefCell<Vec<Vec<u8>>>>);
+    impl ModelServices for DefaultModels {
+        fn open(&mut self, selection: &[u8]) -> Result<Option<Box<dyn ModelPlayer>>> {
+            Ok(Some(Box::new(DefaultPlayer {
+                defaults: ModelSelection::parse(selection).unwrap().options.to_vec(),
+                applied: self.0.clone(),
+            })))
+        }
+    }
+    struct DefaultPlayer {
+        defaults: Vec<u8>,
+        applied: Rc<RefCell<Vec<Vec<u8>>>>,
+    }
+    impl ModelPlayer for DefaultPlayer {
+        fn set_options(&mut self, options: &[u8]) -> Result<bool> {
+            self.defaults = options.to_vec();
+            Ok(true)
+        }
+
+        fn default_body_options(&mut self) -> Result<Vec<u8>> {
+            Ok(self.defaults.clone())
+        }
+
+        fn set_body_options(&mut self, options: &[u8]) -> Result<()> {
+            self.applied.borrow_mut().push(options.to_vec());
+            Ok(())
+        }
+
+        fn frame(&mut self, _: u32) -> Result<Option<ModelFrame>> {
+            Ok(None)
+        }
+    }
+
+    let source = b"#DEFINE
+M2PLANE actor
+#START
+actor load model,1,0,first
+wait 1
+actor m2body FIRST
+actor load model,1,0,second
+actor m2body
+wait 1
+actor m2body custom
+wait 1
+actor load model,1,2,replacement
+actor m2body
+wait 1
+actor m2body $str76
+wait 1
+actor load model,1,3,next
+actor m2body
+wait 100
+";
+    let mut runtime = Runtime::new(
+        0,
+        kind::ROOT,
+        Box::new(BaseObject::new()),
+        State::new(0),
+        NoTasks,
+    );
+    let applied = Rc::new(RefCell::new(Vec::new()));
+    runtime.set_model_services(DefaultModels(applied.clone()));
+    runtime.numbers_mut().strings.insert(76, b"$str77".to_vec());
+    let mut scene = Scene::new(
+        Program::from_text(source).unwrap(),
+        runtime.host().handle_allocator(),
+    )
+    .unwrap();
+    for tick in 1..=6 {
+        assert!(runtime.update_fes_scene(0, &mut scene, tick).unwrap());
+    }
+    assert_eq!(
+        *applied.borrow(),
+        [
+            b"second".to_vec(),
+            b"custom".to_vec(),
+            b"custom".to_vec(),
+            Vec::new(),
+            Vec::new()
+        ]
+    );
+}
+
+#[test]
 fn model_effects_mode_uses_the_raw_value_and_survives_player_replacement() {
     let source = b"#DEFINE
 M2PLANE actor

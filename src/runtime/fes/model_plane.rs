@@ -3,7 +3,7 @@ use crate::{
     Error, Result,
     fes::CPlaneState,
     graphics::Drawable,
-    host::model::ModelSelection,
+    host::model::{MAX_BODY_OPTIONS_BYTES, ModelSelection},
     runtime::{ObjectFactory, Store},
 };
 
@@ -15,6 +15,7 @@ pub struct ModelPlaneState {
     pending_selection: Option<Vec<u8>>,
     body_options: Vec<u8>,
     body_pending: bool,
+    body_overridden: bool,
     effects_mode: Option<u32>,
     applied_effects_mode: Option<u32>,
     tone: Option<[u32; 3]>,
@@ -39,7 +40,7 @@ impl ModelPlaneState {
     pub(super) fn set_body_options(&mut self, options: Option<&[u8]>) -> Result<()> {
         if let Some(options) = options {
             let options = options.split(|&byte| byte == 0).next().unwrap_or_default();
-            if options.len() >= 0x300 {
+            if options.len() > MAX_BODY_OPTIONS_BYTES {
                 return Err(Error::new(0, "FES 模型主体参数超过存储上限"));
             }
             if self.body_options.eq_ignore_ascii_case(options) {
@@ -47,6 +48,7 @@ impl ModelPlaneState {
             }
             self.body_options.clear();
             self.body_options.extend_from_slice(options);
+            self.body_overridden = true;
         }
         self.body_pending = true;
         Ok(())
@@ -129,6 +131,13 @@ impl<F: ObjectFactory> Store<'_, F> {
             state.effects_active = false;
             return Ok(());
         };
+        if !state.body_overridden {
+            let defaults = player.default_body_options()?;
+            if defaults.len() > MAX_BODY_OPTIONS_BYTES || defaults.contains(&0) {
+                return Err(Error::new(0, "宿主模型返回无效的主体默认参数"));
+            }
+            state.body_options = defaults;
+        }
         if state.body_pending {
             player.set_body_options(&state.body_options)?;
             state.body_pending = false;

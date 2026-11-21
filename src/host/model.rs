@@ -29,12 +29,22 @@ pub trait ModelServices {
     }
 }
 
+/// Maximum byte length of a body option string, excluding the trailing NUL.
+pub const MAX_BODY_OPTIONS_BYTES: usize = 0x2ff;
+
 pub trait ModelPlayer {
     /// Apply the remaining fields of a selection with the same profile, body
     /// and initial motion. Return `false` to open a new player instead.
     /// An error keeps the request pending for retry.
     fn set_options(&mut self, _options: &[u8]) -> Result<bool> {
         Ok(false)
+    }
+
+    /// Read the selected model's default body difference keys. The runtime
+    /// uses these to initialize an unmodified plane and resend its body options.
+    /// Return bytes in the original encoding, without a trailing NUL.
+    fn default_body_options(&mut self) -> Result<Vec<u8>> {
+        Ok(Vec::new())
     }
 
     /// Apply the body difference keys from an FES `m2body` command.

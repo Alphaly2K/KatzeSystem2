@@ -2,7 +2,7 @@ use katze_system2::{
     Error, Result,
     host::{
         graphics::Surface,
-        model::{ModelFrame, ModelPlayer, ModelSelection, ModelServices},
+        model::{MAX_BODY_OPTIONS_BYTES, ModelFrame, ModelPlayer, ModelSelection, ModelServices},
         resources::ResourceServices,
         storage::SharedSource,
     },
@@ -21,6 +21,7 @@ const BODY_OPTIONS: u8 = 1;
 const EFFECTS_MODE: u8 = 2;
 const TONE: u8 = 4;
 const EFFECTS_ACTIVE: u8 = 8;
+const DEFAULT_BODY_OPTIONS: u8 = 16;
 
 pub(super) struct ModelHost(OsString);
 
@@ -111,6 +112,25 @@ impl ModelPlayer for Player {
         self.input.write_all(b"O").map_err(host_error)?;
         write_field(&mut self.input, options).map_err(host_error)?;
         self.accepted()
+    }
+
+    fn default_body_options(&mut self) -> Result<Vec<u8>> {
+        if self.capabilities & DEFAULT_BODY_OPTIONS == 0 {
+            return Ok(Vec::new());
+        }
+        self.input.write_all(b"D").map_err(host_error)?;
+        let mut length = [0; 4];
+        self.output.read_exact(&mut length).map_err(host_error)?;
+        let length = u32::from_le_bytes(length) as usize;
+        if length > MAX_BODY_OPTIONS_BYTES {
+            return Err(Error::new(
+                0,
+                "Model host default body options are too long",
+            ));
+        }
+        let mut options = vec![0; length];
+        self.output.read_exact(&mut options).map_err(host_error)?;
+        Ok(options)
     }
 
     fn set_body_options(&mut self, options: &[u8]) -> Result<()> {
