@@ -721,6 +721,7 @@ m2_getconf iner_lv 512 hair
 m2_getconf iner_lv 2
 m2_getconf unknown ($2+=1)
 m2_setconf motion
+m2_setconf fade
 m2_setconf interleave
 m2_setconf iner_lv (($2+=1)*-30) coat
 m2_setconf iner_enable 1
@@ -759,6 +760,7 @@ wait 10
                     Control::Get(ModelSetting::Motion, Vec::new()),
                     Control::Get(ModelSetting::InertiaLevel, b"hair".to_vec()),
                     Control::Set(ModelSetting::Motion, Vec::new(), 1),
+                    Control::Set(ModelSetting::Fade, Vec::new(), 1),
                     Control::Set(ModelSetting::Interleave, Vec::new(), 0),
                     Control::Set(ModelSetting::InertiaLevel, b"coat".to_vec(), -30),
                     Control::Reset,

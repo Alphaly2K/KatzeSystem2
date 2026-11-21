@@ -66,7 +66,7 @@ impl ModelServices for ModelHost {
             .find(|s| s.key == key && s.group == group);
         Ok(Some(value.map_or_else(
             || match key {
-                ModelSetting::Interleave => 0,
+                ModelSetting::Fade | ModelSetting::Interleave => 0,
                 ModelSetting::InertiaLevel => 100,
                 _ => 1,
             },
@@ -402,6 +402,20 @@ mod tests {
             assert_eq!(input, b"Y");
         }
         assert!(read_capabilities(&mut b"C".as_slice()).is_err());
+    }
+
+    #[test]
+    fn model_settings_reset_restores_disabled_fade() -> Result<()> {
+        let mut host = ModelHost {
+            executable: OsString::new(),
+            configuration: Rc::default(),
+        };
+        assert_eq!(host.get_setting(ModelSetting::Fade, b"")?, Some(0));
+        host.set_setting(ModelSetting::Fade, b"", 1)?;
+        assert_eq!(host.get_setting(ModelSetting::Fade, b"")?, Some(1));
+        host.reset_settings()?;
+        assert_eq!(host.get_setting(ModelSetting::Fade, b"")?, Some(0));
+        Ok(())
     }
 
     #[test]
