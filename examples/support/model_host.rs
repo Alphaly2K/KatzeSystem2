@@ -2,15 +2,20 @@ use katze_system2::{
     Error, Result,
     host::{
         graphics::Surface,
-        model::{MAX_BODY_OPTIONS_BYTES, ModelFrame, ModelPlayer, ModelSelection, ModelServices},
+        model::{
+            MAX_BODY_OPTIONS_BYTES, ModelFrame, ModelPlayer, ModelSelection, ModelServices,
+            ModelSetting,
+        },
         resources::ResourceServices,
         storage::SharedSource,
     },
 };
 use std::{
+    cell::RefCell,
     ffi::OsString,
     io::{self, Read, Write},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    rc::Rc,
     sync::Arc,
 };
 
@@ -22,16 +27,89 @@ const EFFECTS_MODE: u8 = 2;
 const TONE: u8 = 4;
 const EFFECTS_ACTIVE: u8 = 8;
 const DEFAULT_BODY_OPTIONS: u8 = 16;
+const CONFIGURATION: u8 = 32;
 
-pub(super) struct ModelHost(OsString);
+#[derive(Default)]
+struct Configuration {
+    overrides: Vec<Setting>,
+    settings_revision: u64,
+    view: Option<[u32; 2]>,
+    view_revision: u64,
+}
+
+struct Setting {
+    key: ModelSetting,
+    group: Vec<u8>,
+    value: i32,
+}
+
+pub(super) struct ModelHost {
+    executable: OsString,
+    configuration: Rc<RefCell<Configuration>>,
+}
 
 impl ModelHost {
     pub(super) fn configured() -> Option<Self> {
-        std::env::var_os("KATZE_MODEL_HOST").map(Self)
+        std::env::var_os("KATZE_MODEL_HOST").map(|executable| Self {
+            executable,
+            configuration: Rc::default(),
+        })
     }
 }
 
 impl ModelServices for ModelHost {
+    fn get_setting(&mut self, key: ModelSetting, group: &[u8]) -> Result<Option<i32>> {
+        let config = self.configuration.borrow();
+        let value = config
+            .overrides
+            .iter()
+            .find(|s| s.key == key && s.group == group);
+        Ok(Some(value.map_or_else(
+            || match key {
+                ModelSetting::Interleave => 0,
+                ModelSetting::InertiaLevel => 100,
+                _ => 1,
+            },
+            |s| s.value,
+        )))
+    }
+
+    fn set_setting(&mut self, key: ModelSetting, group: &[u8], value: i32) -> Result<()> {
+        let mut config = self.configuration.borrow_mut();
+        if let Some(setting) = config
+            .overrides
+            .iter_mut()
+            .find(|s| s.key == key && s.group == group)
+        {
+            if setting.value == value {
+                return Ok(());
+            }
+            setting.value = value;
+        } else {
+            config.overrides.push(Setting {
+                key,
+                group: group.to_vec(),
+                value,
+            });
+        }
+        config.settings_revision += 1;
+        Ok(())
+    }
+
+    fn reset_settings(&mut self) -> Result<()> {
+        let mut config = self.configuration.borrow_mut();
+        config.overrides.clear();
+        config.settings_revision += 1;
+        Ok(())
+    }
+
+    fn reset_view(&mut self, size: [u32; 2]) -> Result<()> {
+        let mut config = self.configuration.borrow_mut();
+        config.view = Some(size);
+        config.view_revision += 1;
+        Ok(())
+    }
+
     fn open_with_resources(
         &mut self,
         spec: &[u8],
@@ -45,7 +123,7 @@ impl ModelServices for ModelHost {
         };
         let [expression, body] = source.read_difference_tables(resources)?;
         let packed = read_bounded(source.psz, MODEL_LIMIT)?;
-        let mut player = Player::spawn(&self.0)?;
+        let mut player = Player::spawn(&self.executable, Rc::clone(&self.configuration))?;
         player.input.write_all(b"KMOD\x01").map_err(host_error)?;
         for bytes in [
             packed.as_slice(),
@@ -60,6 +138,7 @@ impl ModelServices for ModelHost {
             return Ok(None);
         };
         player.capabilities = capabilities;
+        player.sync_configuration()?;
         Ok(Some(Box::new(player)))
     }
 }
@@ -70,10 +149,13 @@ struct Player {
     output: ChildStdout,
     last_frame: Option<ModelFrame>,
     capabilities: u8,
+    configuration: Rc<RefCell<Configuration>>,
+    settings_revision: Option<u64>,
+    view_revision: u64,
 }
 
 impl Player {
-    fn spawn(executable: &OsString) -> Result<Self> {
+    fn spawn(executable: &OsString, configuration: Rc<RefCell<Configuration>>) -> Result<Self> {
         let mut child = Command::new(executable)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -85,7 +167,55 @@ impl Player {
             child,
             last_frame: None,
             capabilities: 0,
+            configuration,
+            settings_revision: None,
+            view_revision: 0,
         })
+    }
+
+    fn sync_configuration(&mut self) -> Result<()> {
+        if self.capabilities & CONFIGURATION == 0 {
+            return Ok(());
+        }
+        let shared = Rc::clone(&self.configuration);
+        let config = shared.borrow();
+        if self.settings_revision != Some(config.settings_revision) {
+            self.send_settings(&config.overrides)?;
+            self.settings_revision = Some(config.settings_revision);
+        }
+        if self.view_revision != config.view_revision {
+            if let Some(size) = config.view {
+                if !self.request_words(b'V', &size)? {
+                    return Err(Error::new(0, "Model host rejected view reset"));
+                }
+                self.last_frame = None;
+            }
+            self.view_revision = config.view_revision;
+        }
+        Ok(())
+    }
+
+    fn send_settings(&mut self, overrides: &[Setting]) -> Result<()> {
+        let count =
+            u32::try_from(overrides.len()).map_err(|_| Error::new(0, "Too many model settings"))?;
+        self.input.write_all(b"S").map_err(host_error)?;
+        self.input
+            .write_all(&count.to_le_bytes())
+            .map_err(host_error)?;
+        for setting in overrides {
+            self.input
+                .write_all(&(setting.key as u32).to_le_bytes())
+                .map_err(host_error)?;
+            write_field(&mut self.input, &setting.group).map_err(host_error)?;
+            self.input
+                .write_all(&setting.value.to_le_bytes())
+                .map_err(host_error)?;
+        }
+        if !self.accepted()? {
+            return Err(Error::new(0, "Model host rejected settings"));
+        }
+        self.last_frame = None;
+        Ok(())
     }
 
     fn request_words(&mut self, tag: u8, words: &[u32]) -> Result<bool> {
@@ -109,12 +239,14 @@ impl Player {
 
 impl ModelPlayer for Player {
     fn set_options(&mut self, options: &[u8]) -> Result<bool> {
+        self.sync_configuration()?;
         self.input.write_all(b"O").map_err(host_error)?;
         write_field(&mut self.input, options).map_err(host_error)?;
         self.accepted()
     }
 
     fn default_body_options(&mut self) -> Result<Vec<u8>> {
+        self.sync_configuration()?;
         if self.capabilities & DEFAULT_BODY_OPTIONS == 0 {
             return Ok(Vec::new());
         }
@@ -134,6 +266,7 @@ impl ModelPlayer for Player {
     }
 
     fn set_body_options(&mut self, options: &[u8]) -> Result<()> {
+        self.sync_configuration()?;
         if self.capabilities & BODY_OPTIONS != 0 {
             self.input.write_all(b"B").map_err(host_error)?;
             write_field(&mut self.input, options).map_err(host_error)?;
@@ -145,6 +278,7 @@ impl ModelPlayer for Player {
     }
 
     fn set_effects_mode(&mut self, mode: u32) -> Result<()> {
+        self.sync_configuration()?;
         if self.capabilities & EFFECTS_MODE != 0 && !self.request_words(b'E', &[mode])? {
             return Err(Error::new(0, "Model host rejected effect mode"));
         }
@@ -152,6 +286,7 @@ impl ModelPlayer for Player {
     }
 
     fn set_tone(&mut self, rgb: [u32; 3]) -> Result<bool> {
+        self.sync_configuration()?;
         if self.capabilities & TONE == 0 {
             return Ok(false);
         }
@@ -161,6 +296,7 @@ impl ModelPlayer for Player {
     }
 
     fn effects_active(&mut self, system_time_ms: u32) -> Result<bool> {
+        self.sync_configuration()?;
         if self.capabilities & EFFECTS_ACTIVE == 0 {
             return Ok(false);
         }
@@ -168,6 +304,7 @@ impl ModelPlayer for Player {
     }
 
     fn frame(&mut self, system_time_ms: u32) -> Result<Option<ModelFrame>> {
+        self.sync_configuration()?;
         let mut request = [b'F', 0, 0, 0, 0];
         request[1..].copy_from_slice(&system_time_ms.to_le_bytes());
         self.input.write_all(&request).map_err(host_error)?;
