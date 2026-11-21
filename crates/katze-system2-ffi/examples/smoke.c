@@ -128,6 +128,10 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
         assert(request->mode == KATZE_ARCHIVE_FIRST);
         name = "model.kcs";
     }
+    if (name_is(request->name.bytes, "model-ordinary.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "model-ordinary.kcs";
+    }
     for (size_t i = 0; !name && i < sizeof(model_files) / sizeof(*model_files); ++i) {
         if (name_is(request->name.bytes, model_files[i])) {
             assert(request->mode == KATZE_LOOSE_FIRST);
@@ -345,6 +349,35 @@ static KatzeStatus open_model(uint64_t context, const KatzeModelInput *input, ui
     host->model_source = input->psz;
     ++host->model_opened;
     *token = 17;
+    return KATZE_OK;
+}
+
+static KatzeStatus start_model_action(uint64_t context, uint64_t token, KatzeBytes name) {
+    assert(token == 17 && name_is(name, "greet"));
+    assert(host_of(context)->model_controls++ == 0);
+    return KATZE_OK;
+}
+
+static KatzeStatus query_model_action(uint64_t context, uint64_t token) {
+    assert(token == 17 && host_of(context)->model_controls++ == 1);
+    return KATZE_OK;
+}
+
+static KatzeStatus advance_model_action(uint64_t context, uint64_t token) {
+    assert(token == 17 && host_of(context)->model_controls++ == 2);
+    return KATZE_OK;
+}
+
+static KatzeStatus clear_model_actions(uint64_t context, uint64_t token) {
+    assert(token == 17 && host_of(context)->model_controls++ == 3);
+    return KATZE_OK;
+}
+
+static KatzeStatus model_attribute(uint64_t context, uint64_t token, uint32_t index, int32_t out[3]) {
+    assert(token == 17 && index == 7 && host_of(context)->model_controls++ == 4);
+    out[0] = -11;
+    out[1] = 22;
+    out[2] = 33;
     return KATZE_OK;
 }
 
@@ -961,6 +994,30 @@ int main(int argc, char *argv[]) {
     assert(model.model_pending_checks > 1 && model.model_presented > 1 && model.model_presented < 12);
     must(api->destroy(model.session));
     assert(model.model_closed == 1 && model.opened == model.closed);
+    Host actor = { .root = argv[2] };
+    KatzeHost actor_services = services;
+    actor_services.context = (uint64_t)(uintptr_t)&actor;
+    KatzeModelHost actor_model = model_host;
+    actor_model.context = actor_services.context;
+    actor_model.start_action = start_model_action;
+    actor_model.action_active = query_model_action;
+    actor_model.advance_action = advance_model_action;
+    actor_model.clear_actions = clear_model_actions;
+    actor_model.attribute = model_attribute;
+    KatzeCreateInfo actor_create = model_create;
+    actor_create.host = &actor_services;
+    actor_create.entry = (KatzeBytes)BYTES("model-ordinary");
+    actor_create.model = &actor_model;
+    must(api->create(&actor_create, &actor.session));
+    for (uint32_t tick = 1; tick <= 2; ++tick) {
+        KatzeFrameTime time = { tick, 1, 17 * tick };
+        uint32_t flags;
+        must(api->step(actor.session, &time, &flags));
+        must(api->present(actor.session));
+    }
+    assert(actor.model_opened == 1 && actor.model_controls == 5 && actor.model_presented > 0);
+    must(api->destroy(actor.session));
+    assert(actor.model_closed == 1 && actor.opened == actor.closed);
     Host window = { .root = argv[2] };
     KatzeHost window_services = services;
     window_services.context = (uint64_t)(uintptr_t)&window;
