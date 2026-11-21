@@ -1,7 +1,10 @@
 use super::{Failure, FfiResult, OK, Status, read_info};
 use katze_system2::{
     Error, Result,
-    host::{graphics::Rect, platform::WindowServices},
+    host::{
+        graphics::Rect,
+        platform::{MenuItemRequest, WindowAction, WindowRequest, WindowServices},
+    },
 };
 
 const CONTENT: u32 = 1;
@@ -42,6 +45,9 @@ impl State {
 type ToggleFullscreen = unsafe extern "C" fn(u64, *mut u32) -> Status;
 type WindowOperation = unsafe extern "C" fn(u64) -> Status;
 type ConfirmClose = unsafe extern "C" fn(u64) -> u32;
+type OpenSystemProperties = unsafe extern "C" fn(u64, u32);
+type RebuildMenu = unsafe extern "C" fn(u64, u32, u32);
+type MenuItem = unsafe extern "C" fn(u64, u32, u32, u32);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -53,6 +59,9 @@ pub struct WindowHostCallbacks {
     minimize: Option<WindowOperation>,
     confirm_close: Option<ConfirmClose>,
     raise: Option<WindowOperation>,
+    open_system_properties: Option<OpenSystemProperties>,
+    rebuild_menu: Option<RebuildMenu>,
+    menu_item: Option<MenuItem>,
 }
 
 #[derive(Clone, Copy)]
@@ -62,6 +71,9 @@ pub(super) struct Services {
     minimize: WindowOperation,
     confirm_close: ConfirmClose,
     raise: Option<WindowOperation>,
+    open_system_properties: Option<OpenSystemProperties>,
+    rebuild_menu: Option<RebuildMenu>,
+    menu_item: Option<MenuItem>,
 }
 
 impl Services {
@@ -81,7 +93,45 @@ impl Services {
             minimize,
             confirm_close,
             raise: info.raise,
+            open_system_properties: info.open_system_properties,
+            rebuild_menu: info.rebuild_menu,
+            menu_item: info.menu_item,
         })
+    }
+
+    pub(super) fn dispatch_notifications(
+        &self,
+        requests: Vec<WindowRequest>,
+        menu_items: Vec<MenuItemRequest>,
+        debug_mode: u32,
+    ) {
+        for request in requests {
+            match request.action {
+                WindowAction::OpenSystemProperties => {
+                    if let Some(open) = self.open_system_properties {
+                        unsafe { open(self.context, request.task_id) };
+                    }
+                }
+                WindowAction::RebuildMenu => {
+                    if let Some(rebuild) = self.rebuild_menu {
+                        unsafe { rebuild(self.context, request.task_id, debug_mode) };
+                    }
+                }
+                _ => (),
+            }
+        }
+        if let Some(menu_item) = self.menu_item {
+            for request in menu_items {
+                unsafe {
+                    menu_item(
+                        self.context,
+                        request.task_id,
+                        request.command_id,
+                        request.value,
+                    )
+                };
+            }
+        }
     }
 }
 

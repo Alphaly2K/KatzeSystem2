@@ -127,6 +127,10 @@ wait 100
 (root / "body.dif").write_bytes(b"#pattern\nbody 1\n")
 
 window = b"".join([
+    native(457),
+    native(628, 0xdeadbeef),
+    native(393, 3),
+    native(393, 0),
     native(845),
     native(846),
     native(847),

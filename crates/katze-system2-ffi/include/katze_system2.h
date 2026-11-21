@@ -300,8 +300,8 @@ typedef struct KatzeModelHost {
     KatzeStatus (*default_body_options)(uint64_t context, uint64_t token, KatzeBytes *out);
 } KatzeModelHost;
 
-/* Only raise is optional. Toggle the current mode and write the effective
- * fullscreen flag. confirm_close returns nonzero to accept a close request.
+/* toggle_fullscreen, minimize and confirm_close are required. Write the
+ * effective fullscreen flag and return nonzero from confirm_close to accept.
  * An unconditional exit notification goes directly to KATZE_STEP_EXITED. */
 typedef struct KatzeWindowHost {
     uint32_t struct_size; /* sizeof(KatzeWindowHost) */
@@ -312,6 +312,12 @@ typedef struct KatzeWindowHost {
     uint32_t (*confirm_close)(uint64_t context);
     /* Bring the window presenting the movie to the foreground. */
     KatzeStatus (*raise)(uint64_t context);
+    /* Optional notifications after updates while the session is running.
+     * The menu rebuild uses the current debug mode. Menu items are delivered
+     * in submission order with the original script value. */
+    void (*open_system_properties)(uint64_t context, uint32_t task_id);
+    void (*rebuild_menu)(uint64_t context, uint32_t task_id, uint32_t debug_mode);
+    void (*menu_item)(uint64_t context, uint32_t task_id, uint32_t command_id, uint32_t value);
 } KatzeWindowHost;
 
 typedef struct KatzeLocalDateTime {

@@ -188,6 +188,11 @@ impl Session {
                     None => self.game.process_headless_window_requests(),
                 }
                 .map_err(Failure::runtime)?;
+                let requests = self.game.take_window_requests();
+                let menu_items = self.game.take_menu_item_requests();
+                if let Some(window) = self.window.as_ref().filter(|_| !self.window_closed) {
+                    window.dispatch_notifications(requests, menu_items, self.game.debug_mode());
+                }
                 Ok(u32::from(self.window_closed) | (u32::from(interface_language_refreshed) << 1))
             }
             FrameOutcome::Exited => Ok(1),

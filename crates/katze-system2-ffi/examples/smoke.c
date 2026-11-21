@@ -36,6 +36,7 @@ typedef struct Host {
     size_t model_pending_checks, model_presented;
     uint32_t model_until;
     unsigned fullscreen_toggles, minimize_calls, close_confirmations, raised;
+    unsigned property_requests, menu_rebuilds, menu_items;
     unsigned system_requests;
 } Host;
 
@@ -601,6 +602,23 @@ static KatzeStatus raise_movie_window(uint64_t context) {
     return KATZE_OK;
 }
 
+static void open_system_properties(uint64_t context, uint32_t task) {
+    assert(task != 0);
+    ++host_of(context)->property_requests;
+}
+
+static void rebuild_menu(uint64_t context, uint32_t task, uint32_t mode) {
+    assert(task != 0 && mode == 0xdeadbeefu);
+    ++host_of(context)->menu_rebuilds;
+}
+
+static void menu_item(uint64_t context, uint32_t task, uint32_t command, uint32_t value) {
+    Host *host = host_of(context);
+    assert(task != 0 && command == 0x77 && host->menu_items < 2);
+    assert(value == (host->menu_items == 0 ? 3u : 0u));
+    ++host->menu_items;
+}
+
 static uint32_t confirm_close(uint64_t context) {
     return ++host_of(context)->close_confirmations == 2;
 }
@@ -917,6 +935,8 @@ int main(int argc, char *argv[]) {
     const KatzeWindowHost window_host = {
         .struct_size = sizeof(window_host), .context = window_services.context,
         .toggle_fullscreen = toggle_fullscreen, .minimize = minimize, .confirm_close = confirm_close,
+        .open_system_properties = open_system_properties, .rebuild_menu = rebuild_menu,
+        .menu_item = menu_item,
     };
     window_create.window = &window_host;
     must(api->create(&window_create, &window.session));
@@ -925,6 +945,7 @@ int main(int argc, char *argv[]) {
     must(api->step(window.session, &time, &flags));
     assert(flags == 0 && window.fullscreen_toggles == 1 && window.minimize_calls == 1);
     assert(window.close_confirmations == 1);
+    assert(window.property_requests == 1 && window.menu_rebuilds == 1 && window.menu_items == 2);
     time = (KatzeFrameTime){2, 1, 34};
     must(api->step(window.session, &time, &flags));
     assert(flags == KATZE_STEP_EXITED && window.close_confirmations == 2);

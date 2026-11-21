@@ -257,6 +257,9 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
             }
             269 => u32::from(movie.player.is_playing()?),
             270 => {
+                if self.host.window_requests.len() >= read::MAX_ITEMS {
+                    return Err(Error::new(vm.pc, "KCS 窗口请求数量超过上限"));
+                }
                 self.host.window_requests.push(WindowRequest {
                     task_id: self.host.task_id,
                     action: WindowAction::Raise,
