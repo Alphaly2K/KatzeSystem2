@@ -20,6 +20,7 @@ pub struct Input {
     expression_table: Bytes,
     body_table: Bytes,
     options: Bytes,
+    transition: u32,
 }
 
 #[repr(C)]
@@ -143,11 +144,15 @@ impl ModelServices for Services {
         Ok(())
     }
 
-    fn open_with_resources(
+    fn open_for_plane(
         &mut self,
         spec: &[u8],
-        resources: &mut dyn ResourceServices,
+        transition: bool,
+        resources: Option<&mut dyn ResourceServices>,
     ) -> Result<Option<Box<dyn ModelPlayer>>> {
+        let Some(resources) = resources else {
+            return Ok(None);
+        };
         let Some(selection) = ModelSelection::parse(spec) else {
             return Ok(None);
         };
@@ -162,6 +167,7 @@ impl ModelServices for Services {
             expression_table: Bytes::of(&expression),
             body_table: Bytes::of(&body),
             options: Bytes::of(selection.options),
+            transition: u32::from(transition),
         };
         let mut token = 0;
         let status = unsafe { (self.open)(self.callbacks.context, &input, &mut token) };

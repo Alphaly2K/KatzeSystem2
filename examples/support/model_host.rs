@@ -28,6 +28,7 @@ const TONE: u8 = 4;
 const EFFECTS_ACTIVE: u8 = 8;
 const DEFAULT_BODY_OPTIONS: u8 = 16;
 const CONFIGURATION: u8 = 32;
+const LOAD_TRANSITIONS: u8 = 64;
 
 #[derive(Default)]
 struct Configuration {
@@ -110,11 +111,15 @@ impl ModelServices for ModelHost {
         Ok(())
     }
 
-    fn open_with_resources(
+    fn open_for_plane(
         &mut self,
         spec: &[u8],
-        resources: &mut dyn ResourceServices,
+        transition: bool,
+        resources: Option<&mut dyn ResourceServices>,
     ) -> Result<Option<Box<dyn ModelPlayer>>> {
+        let Some(resources) = resources else {
+            return Ok(None);
+        };
         let Some(selection) = ModelSelection::parse(spec) else {
             return Ok(None);
         };
@@ -138,6 +143,14 @@ impl ModelServices for ModelHost {
             return Ok(None);
         };
         player.capabilities = capabilities;
+        if capabilities & LOAD_TRANSITIONS != 0
+            && !player.request_words(b'L', &[u32::from(transition)])?
+        {
+            return Err(Error::new(
+                0,
+                "Model host rejected the load transition setting",
+            ));
+        }
         player.sync_configuration()?;
         Ok(Some(Box::new(player)))
     }

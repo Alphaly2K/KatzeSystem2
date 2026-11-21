@@ -53,14 +53,18 @@ impl Resources {
     pub fn open_model(
         &mut self,
         selection: &[u8],
+        transition: bool,
     ) -> Result<Option<Box<dyn crate::host::model::ModelPlayer>>> {
         let Some(models) = self.model_services.as_deref_mut() else {
             return Ok(None);
         };
-        match self.services.as_deref_mut() {
-            Some(resources) => models.open_with_resources(selection, resources),
-            None => models.open(selection),
-        }
+        models.open_for_plane(
+            selection,
+            transition,
+            self.services
+                .as_deref_mut()
+                .map(|resources| resources as &mut dyn ResourceServices),
+        )
     }
 
     pub fn load_motion(&mut self, name: &[u8]) -> Result<Option<crate::kcs::Program>> {

@@ -340,8 +340,9 @@ impl<F: ObjectFactory> Host for ObjectHost<'_, F> {
     fn open_model(
         &mut self,
         selection: &[u8],
+        transition: bool,
     ) -> Result<Option<Box<dyn crate::host::model::ModelPlayer>>> {
-        self.resources.open_model(selection)
+        self.resources.open_model(selection, transition)
     }
 
     fn speech_synthesizer(&mut self) -> Option<&mut dyn crate::host::audio::SpeechSynthesizer> {

@@ -532,6 +532,7 @@ pub trait Host {
     fn open_model(
         &mut self,
         _selection: &[u8],
+        _transition: bool,
     ) -> Result<Option<Box<dyn crate::host::model::ModelPlayer>>> {
         Ok(None)
     }

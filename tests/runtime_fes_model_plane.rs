@@ -790,6 +790,19 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
         }
     }
 
+    struct OrdinaryModels(Models);
+    impl ModelServices for OrdinaryModels {
+        fn open_for_plane(
+            &mut self,
+            selection: &[u8],
+            transition: bool,
+            resources: Option<&mut dyn ResourceServices>,
+        ) -> Result<Option<Box<dyn ModelPlayer>>> {
+            assert!(!transition);
+            self.0.open_with_resources(selection, resources.unwrap())
+        }
+    }
+
     let mut code = Vec::new();
     let mut instruction = |op, operands: &[(u8, u32)]| {
         code.push(op);
@@ -826,10 +839,10 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
             fallback: KcsFactory::new(Entry(program)),
         },
     );
-    runtime.set_model_services(Models {
+    runtime.set_model_services(OrdinaryModels(Models {
         events: events.clone(),
         apply_options: true,
-    });
+    }));
     runtime.set_resources(Resources);
     let entry = runtime.create(0, kind::ORDINARY, b"entry", b"")?;
     runtime.update(1, 1)?;

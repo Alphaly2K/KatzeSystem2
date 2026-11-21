@@ -332,6 +332,7 @@ static void close_particle(uint64_t context, uint64_t token) {
 static const uint8_t model_bgra[] = { 1, 2, 3, 255 };
 
 static KatzeStatus open_model(uint64_t context, const KatzeModelInput *input, uint64_t *token) {
+    assert(input->transition == 1);
     Host *host = host_of(context);
     uint8_t signature[4];
     size_t read = 0;

@@ -53,6 +53,20 @@ pub trait ModelServices {
         Ok(None)
     }
 
+    /// Open a model for a plane selection. A false transition flag applies
+    /// the selected differences immediately.
+    fn open_for_plane(
+        &mut self,
+        selection: &[u8],
+        _transition: bool,
+        resources: Option<&mut dyn ResourceServices>,
+    ) -> Result<Option<Box<dyn ModelPlayer>>> {
+        match resources {
+            Some(resources) => self.open_with_resources(selection, resources),
+            None => self.open(selection),
+        }
+    }
+
     /// Open a model through the same resource resolver used by the session.
     /// This is called when a resource service is bound. The default delegates
     /// to [`Self::open`] for hosts that manage model resources separately.

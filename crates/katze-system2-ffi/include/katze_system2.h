@@ -263,6 +263,7 @@ typedef struct KatzeModelInput {
     KatzeBytes expression_table; /* Includes already expanded. */
     KatzeBytes body_table;
     KatzeBytes options; /* Original comma-separated option bytes. */
+    uint32_t transition; /* Zero applies the selected differences immediately. */
 } KatzeModelInput;
 
 typedef struct KatzeModelOutput {

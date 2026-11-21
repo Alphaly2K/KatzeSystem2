@@ -134,7 +134,7 @@ impl TaskObject for ModelPlane {
                 self.player = if selection.is_empty() {
                     None
                 } else {
-                    host.open_model(selection)?
+                    host.open_model(selection, command.data[0] != 0)?
                 };
                 self.draw_frame(host, None)?;
             }

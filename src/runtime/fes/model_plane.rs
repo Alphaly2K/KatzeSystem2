@@ -106,7 +106,7 @@ impl<F: ObjectFactory> Store<'_, F> {
                 let player = if selection.is_empty() {
                     None
                 } else {
-                    self.resources.open_model(selection)?
+                    self.resources.open_model(selection, true)?
                 };
                 if let Some(player) = player {
                     self.resources.model_players.insert(handle, player);
