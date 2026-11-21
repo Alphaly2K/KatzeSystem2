@@ -18,6 +18,7 @@ pub struct MovieAudio {
 /// The last newly decoded frame, new audio, and the end-of-stream flag.
 pub struct MovieDecoded {
     pub video: Option<MovieFrame>,
+    /// An empty sample buffer is treated as no new audio.
     pub audio: Option<MovieAudio>,
     pub ended: bool,
 }

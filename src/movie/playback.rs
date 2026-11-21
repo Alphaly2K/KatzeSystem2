@@ -376,7 +376,7 @@ impl Decode {
                 }
             }
         }
-        if let Some(audio) = decoded.audio {
+        if let Some(audio) = decoded.audio.filter(|audio| !audio.samples.is_empty()) {
             if shared.metadata.sample_rate == 0
                 || !audio.time.is_finite()
                 || audio.time < 0.

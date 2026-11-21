@@ -174,15 +174,24 @@ fn host_movie_decoder_plays_audio_and_silent_tail_after_restart() -> Result<()> 
         fn advance(&mut self, seconds: f64) -> Result<MovieDecoded> {
             let time = self.0;
             self.0 += seconds;
+            let step = (time * 60.).round() as usize;
+            let audio = (step < AUDIO_STEPS).then(|| {
+                let (first, frames) = match step {
+                    1 => (1, 0),
+                    2 => (1, 20),
+                    _ => (step, 10),
+                };
+                MovieAudio {
+                    time: first as f64 / 60.,
+                    samples: [0.25, -0.25].repeat(frames),
+                }
+            });
             Ok(MovieDecoded {
                 video: Some(MovieFrame {
                     time,
                     surface: Surface::from_bgra([2, 2], [0x20, 0x40, 0x80, 0xff].repeat(4))?,
                 }),
-                audio: (time + 1e-9 < AUDIO_STEPS as f64 / 60.).then(|| MovieAudio {
-                    time,
-                    samples: [0.25, -0.25].repeat(10),
-                }),
+                audio,
                 ended: self.0 + 1e-9 >= self.metadata().duration,
             })
         }
