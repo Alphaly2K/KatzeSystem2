@@ -5,7 +5,7 @@ use katze_system2::{
     graphics::{Projection, RenderTarget, Transform},
     host::{
         graphics::{GraphicsBackend, Surface, TextureFilter, software::SoftwareBackend},
-        model::{ModelFrame, ModelPlayer, ModelSelection, ModelServices},
+        model::{ModelFrame, ModelPlayer, ModelSelection, ModelServices, ModelSetting},
         resources::{ResourceMode, ResourceServices},
     },
     runtime::{BaseObject, ObjectFactory, Runtime, TaskObject, fes::Scene, kind},
@@ -675,4 +675,95 @@ wait 100
             "tick {tick}"
         );
     }
+}
+
+#[test]
+fn model_configuration_routes_queries_and_resets_to_the_session_host() -> Result<()> {
+    #[derive(Debug, PartialEq, Eq)]
+    enum Control {
+        Get(ModelSetting, Vec<u8>),
+        Set(ModelSetting, Vec<u8>, i32),
+        Reset,
+        ResetView([u32; 2]),
+    }
+    struct Controls(Rc<RefCell<Vec<Control>>>);
+    impl ModelServices for Controls {
+        fn get_setting(&mut self, setting: ModelSetting, group: &[u8]) -> Result<Option<i32>> {
+            self.0
+                .borrow_mut()
+                .push(Control::Get(setting, group.to_vec()));
+            Ok((setting == ModelSetting::InertiaLevel).then_some(-37))
+        }
+        fn set_setting(&mut self, setting: ModelSetting, group: &[u8], value: i32) -> Result<()> {
+            self.0
+                .borrow_mut()
+                .push(Control::Set(setting, group.to_vec(), value));
+            Ok(())
+        }
+        fn reset_settings(&mut self) -> Result<()> {
+            self.0.borrow_mut().push(Control::Reset);
+            Ok(())
+        }
+        fn reset_view(&mut self, size: [u32; 2]) -> Result<()> {
+            self.0.borrow_mut().push(Control::ResetView(size));
+            Ok(())
+        }
+    }
+    let program = Program::from_text(
+        br#"#START
+$0=17
+$1=19
+m2_getconf iner_lv 0 hair
+m2_getconf motion 1
+m2_getconf iner_lv 512 hair
+m2_getconf iner_lv 2
+m2_getconf unknown ($2+=1)
+m2_setconf motion
+m2_setconf interleave
+m2_setconf iner_lv (($2+=1)*-30) coat
+m2_setconf iner_enable 1
+m2_setconf reset
+m2_resetview
+wait 10
+"#,
+    )?;
+    for enabled in [false, true] {
+        let mut runtime = Runtime::new(
+            0,
+            kind::ROOT,
+            Box::new(BaseObject::new()),
+            State::new(513),
+            NoTasks,
+        );
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        runtime.host_mut().surface_size = [64, 48];
+        if enabled {
+            runtime.set_model_services(Controls(calls.clone()));
+        }
+        let mut scene = Scene::new(program.clone(), runtime.host().handle_allocator())?;
+        assert!(runtime.update_fes_scene(0, &mut scene, 1)?);
+        let values = &runtime.numbers().shared;
+        assert_eq!(values[1], 19);
+        assert_eq!(values[512], 0);
+        if enabled {
+            assert_eq!(&values[..3], [-37, 19, 1]);
+            assert_eq!(
+                *calls.borrow(),
+                [
+                    Control::Get(ModelSetting::InertiaLevel, b"hair".to_vec()),
+                    Control::Get(ModelSetting::Motion, Vec::new()),
+                    Control::Get(ModelSetting::InertiaLevel, b"hair".to_vec()),
+                    Control::Set(ModelSetting::Motion, Vec::new(), 1),
+                    Control::Set(ModelSetting::Interleave, Vec::new(), 0),
+                    Control::Set(ModelSetting::InertiaLevel, b"coat".to_vec(), -30),
+                    Control::Reset,
+                    Control::ResetView([64, 48]),
+                ]
+            );
+        } else {
+            assert_eq!(&values[..3], [17, 19, 0]);
+            assert!(calls.borrow().is_empty());
+        }
+    }
+    Ok(())
 }

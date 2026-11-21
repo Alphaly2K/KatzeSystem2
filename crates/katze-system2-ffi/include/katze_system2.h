@@ -271,6 +271,18 @@ typedef struct KatzeModelOutput {
     KatzeBytes bgra; /* Tightly packed top-down BGRA8 with straight alpha. */
 } KatzeModelOutput;
 
+enum {
+    KATZE_MODEL_MOTION = 1,
+    KATZE_MODEL_DIFFERENCE_EFFECTS = 2,
+    KATZE_MODEL_INERTIA_EFFECTS = 3,
+    KATZE_MODEL_BLINK = 4,
+    KATZE_MODEL_LIP_SYNC = 5,
+    KATZE_MODEL_FADE = 6,
+    KATZE_MODEL_INTERLEAVE = 7,
+    KATZE_MODEL_INERTIA_LEVEL = 8,
+    KATZE_MODEL_INERTIA_ENABLED = 9,
+};
+
 /* open, frame and close are required. Each successful open transfers a token
  * (zero is allowed). The PSZ reader may be copied and used on the session
  * thread during model callbacks until close returns. Other input bytes are
@@ -298,6 +310,15 @@ typedef struct KatzeModelHost {
      * script encoding without NUL. Return ABSENT for an empty default.
      * Keep the output bytes valid until the next model callback. */
     KatzeStatus (*default_body_options)(uint64_t context, uint64_t token, KatzeBytes *out);
+    /* Optional session-wide controls. group is in the script encoding and is
+     * empty for settings without a group. ABSENT leaves a script query slot
+     * unchanged or completes a request without applying it. */
+    KatzeStatus (*get_setting)(uint64_t context, uint32_t setting, KatzeBytes group,
+                               int32_t *out);
+    KatzeStatus (*set_setting)(uint64_t context, uint32_t setting, KatzeBytes group,
+                               int32_t value);
+    KatzeStatus (*reset_settings)(uint64_t context);
+    KatzeStatus (*reset_view)(uint64_t context, uint32_t width, uint32_t height);
 } KatzeModelHost;
 
 /* toggle_fullscreen, minimize and confirm_close are required. Write the

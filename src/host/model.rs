@@ -10,7 +10,43 @@ use super::{graphics::Surface, resources::ResourceServices};
 use crate::{Error, Result, read};
 use std::sync::Arc;
 
+/// Settings shared by the character model player and the FES options screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum ModelSetting {
+    Motion = 1,
+    DifferenceEffects = 2,
+    InertiaEffects = 3,
+    Blink = 4,
+    LipSync = 5,
+    Fade = 6,
+    Interleave = 7,
+    InertiaLevel = 8,
+    InertiaEnabled = 9,
+}
+
 pub trait ModelServices {
+    /// Return the current setting, or `None` when the setting is unavailable.
+    /// The inertia settings use a group name in the script encoding.
+    fn get_setting(&mut self, _setting: ModelSetting, _group: &[u8]) -> Result<Option<i32>> {
+        Ok(None)
+    }
+
+    /// Change a setting shared by the session's model players.
+    fn set_setting(&mut self, _setting: ModelSetting, _group: &[u8], _value: i32) -> Result<()> {
+        Ok(())
+    }
+
+    /// Restore the model settings to the host's configured defaults.
+    fn reset_settings(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    /// Rebuild the model view for the session's logical surface.
+    fn reset_view(&mut self, _size: [u32; 2]) -> Result<()> {
+        Ok(())
+    }
+
     /// Open a model and its options from a script selection in the original byte encoding.
     /// Return `None` if the model format or asset is unavailable.
     fn open(&mut self, _selection: &[u8]) -> Result<Option<Box<dyn ModelPlayer>>> {

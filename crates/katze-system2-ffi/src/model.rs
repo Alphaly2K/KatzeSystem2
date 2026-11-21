@@ -3,7 +3,10 @@ use katze_system2::{
     Error, Result,
     host::{
         graphics::Surface,
-        model::{MAX_BODY_OPTIONS_BYTES, ModelFrame, ModelPlayer, ModelSelection, ModelServices},
+        model::{
+            MAX_BODY_OPTIONS_BYTES, ModelFrame, ModelPlayer, ModelSelection, ModelServices,
+            ModelSetting,
+        },
         resources::ResourceServices,
         storage::SharedSource,
     },
@@ -35,6 +38,10 @@ pub type Frame = unsafe extern "C" fn(u64, u64, u32, *mut Output) -> Status;
 pub type Close = unsafe extern "C" fn(u64, u64);
 
 type DefaultBodyOptions = unsafe extern "C" fn(u64, u64, *mut Bytes) -> Status;
+type GetSetting = unsafe extern "C" fn(u64, u32, Bytes, *mut i32) -> Status;
+type SetSetting = unsafe extern "C" fn(u64, u32, Bytes, i32) -> Status;
+type ResetSettings = unsafe extern "C" fn(u64) -> Status;
+type ResetView = unsafe extern "C" fn(u64, u32, u32) -> Status;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -51,6 +58,10 @@ pub struct ModelHostCallbacks {
     frame: Option<Frame>,
     close: Option<Close>,
     default_body_options: Option<DefaultBodyOptions>,
+    get_setting: Option<GetSetting>,
+    set_setting: Option<SetSetting>,
+    reset_settings: Option<ResetSettings>,
+    reset_view: Option<ResetView>,
 }
 
 #[derive(Clone, Copy)]
@@ -84,6 +95,54 @@ impl Services {
 }
 
 impl ModelServices for Services {
+    fn get_setting(&mut self, setting: ModelSetting, group: &[u8]) -> Result<Option<i32>> {
+        let Some(get) = self.callbacks.get_setting else {
+            return Ok(None);
+        };
+        let mut value = 0;
+        let status = unsafe {
+            get(
+                self.callbacks.context,
+                setting as u32,
+                Bytes::of(group),
+                &mut value,
+            )
+        };
+        Ok(available(status, "get setting")?.then_some(value))
+    }
+
+    fn set_setting(&mut self, setting: ModelSetting, group: &[u8], value: i32) -> Result<()> {
+        if let Some(set) = self.callbacks.set_setting {
+            let status = unsafe {
+                set(
+                    self.callbacks.context,
+                    setting as u32,
+                    Bytes::of(group),
+                    value,
+                )
+            };
+            available(status, "set setting")?;
+        }
+        Ok(())
+    }
+
+    fn reset_settings(&mut self) -> Result<()> {
+        if let Some(reset) = self.callbacks.reset_settings {
+            available(unsafe { reset(self.callbacks.context) }, "reset settings")?;
+        }
+        Ok(())
+    }
+
+    fn reset_view(&mut self, [width, height]: [u32; 2]) -> Result<()> {
+        if let Some(reset) = self.callbacks.reset_view {
+            available(
+                unsafe { reset(self.callbacks.context, width, height) },
+                "reset view",
+            )?;
+        }
+        Ok(())
+    }
+
     fn open_with_resources(
         &mut self,
         spec: &[u8],

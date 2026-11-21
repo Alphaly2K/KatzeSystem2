@@ -33,6 +33,7 @@ typedef struct Host {
     KatzeSourceReader model_source;
     size_t model_opened, model_closed, model_options, model_body, model_mode;
     size_t model_body_defaults;
+    size_t model_controls;
     size_t model_pending_checks, model_presented;
     uint32_t model_until;
     unsigned fullscreen_toggles, minimize_calls, close_confirmations, raised;
@@ -363,6 +364,33 @@ static KatzeStatus set_model_body(uint64_t context, uint64_t token, KatzeBytes o
         assert(name_is(options, "1,,3"));
         ++host->model_body;
     }
+    return KATZE_OK;
+}
+
+static KatzeStatus get_model_setting(uint64_t context, uint32_t setting, KatzeBytes group,
+                                     int32_t *out) {
+    assert(host_of(context)->model_controls++ == 0);
+    assert(setting == KATZE_MODEL_INERTIA_LEVEL && group.len == 4);
+    assert(!memcmp(group.data, "hair", 4));
+    *out = 73;
+    return KATZE_OK;
+}
+
+static KatzeStatus set_model_setting(uint64_t context, uint32_t setting, KatzeBytes group,
+                                     int32_t value) {
+    assert(host_of(context)->model_controls++ == 1);
+    assert(setting == KATZE_MODEL_INERTIA_LEVEL && group.len == 4);
+    assert(!memcmp(group.data, "coat", 4) && value == 73);
+    return KATZE_OK;
+}
+
+static KatzeStatus reset_model_settings(uint64_t context) {
+    assert(host_of(context)->model_controls++ == 2);
+    return KATZE_OK;
+}
+
+static KatzeStatus reset_model_view(uint64_t context, uint32_t width, uint32_t height) {
+    assert(host_of(context)->model_controls++ == 3 && width == 64 && height == 48);
     return KATZE_OK;
 }
 
@@ -905,7 +933,13 @@ int main(int argc, char *argv[]) {
         .open = open_model, .set_options = set_model_options, .set_body_options = set_model_body,
         .set_effects_mode = set_model_mode, .effects_active = model_effect_active,
         .frame = model_frame, .close = close_model, .default_body_options = model_default_body_options,
+        .get_setting = get_model_setting, .set_setting = set_model_setting,
+        .reset_settings = reset_model_settings, .reset_view = reset_model_view,
     };
+    KatzeModelHost old_model_host = model_host;
+    old_model_host.struct_size = offsetof(KatzeModelHost, get_setting);
+    model_create.model = &old_model_host;
+    assert(api->create(&model_create, &model.session) == KATZE_E_INVALID && !model.session);
     model_create.model = &model_host;
     must(api->create(&model_create, &model.session));
     for (uint32_t tick = 1; tick <= 12; ++tick) {
@@ -921,6 +955,7 @@ int main(int argc, char *argv[]) {
             assert(model.model_presented == presented);
     }
     assert(model.model_opened == 1 && model.model_options == 1);
+    assert(model.model_controls == 4);
     assert(model.model_mode == 1 && model.model_body == 1 && model.model_body_defaults == 1);
     assert(model.model_pending_checks > 1 && model.model_presented > 1 && model.model_presented < 12);
     must(api->destroy(model.session));

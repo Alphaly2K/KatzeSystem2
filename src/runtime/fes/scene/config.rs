@@ -3,6 +3,7 @@ use crate::runtime::fes::fonts::font_name_bytes;
 use crate::text::font_name;
 use crate::{
     Error, Result,
+    host::model::ModelSetting,
     runtime::{ObjectFactory, Store},
 };
 
@@ -14,6 +15,10 @@ impl<F: ObjectFactory> Store<'_, F> {
         offset: usize,
     ) -> Result<bool> {
         let write = match args.first().map(Vec::as_slice) {
+            Some(b"m2_getconf" | b"m2_setconf" | b"m2_resetview") => {
+                self.fes_model_config_command(scene, args)?;
+                return Ok(true);
+            }
             Some(b"config") => {
                 if let Some(destination) = args.get(1) {
                     let destination = scene.interpreter.eval(destination, self.numbers)?;
@@ -285,5 +290,62 @@ impl<F: ObjectFactory> Store<'_, F> {
             .refresh_sound_volumes();
         self.host.system_settings_dirty = 1;
         Ok(())
+    }
+}
+
+impl<F: ObjectFactory> Store<'_, F> {
+    fn fes_model_config_command(&mut self, scene: &mut Scene, args: &[Vec<u8>]) -> Result<()> {
+        let Some(host) = self.resources.model_services.as_deref_mut() else {
+            return Ok(());
+        };
+        let command = args[0].as_slice();
+        if command == b"m2_resetview" {
+            return host.reset_view(self.host.surface_size);
+        }
+        let name = args.get(1).map_or(&[][..], Vec::as_slice);
+        let write = command == b"m2_setconf";
+        if write && name == b"reset" {
+            return host.reset_settings();
+        }
+        let (setting, default) = match name {
+            b"motion" => (ModelSetting::Motion, 1),
+            b"eff_dif" => (ModelSetting::DifferenceEffects, 1),
+            b"eff_iner" => (ModelSetting::InertiaEffects, 1),
+            b"eff_blink" => (ModelSetting::Blink, 1),
+            b"eff_lip" => (ModelSetting::LipSync, 1),
+            b"fade" => (ModelSetting::Fade, 1),
+            b"interleave" => (ModelSetting::Interleave, 0),
+            b"iner_lv" => (ModelSetting::InertiaLevel, 100),
+            b"iner_enable" => (ModelSetting::InertiaEnabled, 1),
+            _ => return Ok(()),
+        };
+        let number = match args.get(2) {
+            Some(value) => scene.interpreter.eval_fallback(value, self.numbers)?,
+            None if write => default,
+            None => return Ok(()),
+        };
+        let group = if matches!(
+            setting,
+            ModelSetting::InertiaLevel | ModelSetting::InertiaEnabled
+        ) {
+            let Some(group) = args.get(3) else {
+                return Ok(());
+            };
+            crate::resource::terminated(group)
+        } else {
+            b""
+        };
+        if write {
+            host.set_setting(setting, group, number)
+        } else {
+            if let Some(value) = host.get_setting(setting, group)? {
+                if (0..512).contains(&number) {
+                    if let Some(slot) = self.numbers.shared.get_mut(number as usize) {
+                        *slot = value;
+                    }
+                }
+            }
+            Ok(())
+        }
     }
 }

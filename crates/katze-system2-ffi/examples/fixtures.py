@@ -109,6 +109,10 @@ M2PLANE actor
 #OBJECT PRI DISP POS
 actor 5 1 20,40
 #START
+m2_getconf iner_lv 0 hair
+m2_setconf iner_lv $0 coat
+m2_setconf reset
+m2_resetview
 actor load model,1,0,5
 wait 1
 actor load model,1,0,6,,9
