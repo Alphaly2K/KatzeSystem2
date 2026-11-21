@@ -344,9 +344,10 @@ typedef struct KatzeSystemHostV1 {
                         KatzeBytes parameters, KatzeBytes directory);
     KatzeStatus (*message_box)(uint64_t context, uint32_t task_id, const uint16_t *text,
                                size_t text_len);
-    /* ABI 1.7. Receives requests in order after a successful update. Text
-     * contains no terminator and is valid during the callback. Use the script
-     * encoding for SCRIPT. UTF16 uses native endian and a byte length. */
+    /* ABI 1.7. Receives requests in order after a successful update. If NULL,
+     * requests are discarded. Text is valid during the callback and has no
+     * terminator. SCRIPT uses the script encoding. UTF16 uses native endian
+     * and a byte length. */
     void (*clipboard)(uint64_t context, uint32_t task_id, uint32_t encoding, KatzeBytes text);
 } KatzeSystemHostV1;
 

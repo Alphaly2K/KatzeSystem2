@@ -175,8 +175,9 @@ impl Session {
                 system_time_ms: time.system_time_ms,
             })
             .map_err(Failure::runtime)?;
+        let clipboard_requests = self.game.take_clipboard_requests();
         if let Some(system) = self.system {
-            system.dispatch_clipboard(&mut self.game);
+            system.dispatch_clipboard(&clipboard_requests);
         }
         match outcome {
             FrameOutcome::Running {

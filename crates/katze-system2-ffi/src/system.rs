@@ -1,8 +1,7 @@
 use super::{Bytes, Failure, FfiResult, Status, read_info, services::callback_status};
 use katze_system2::{
     Error, Result,
-    host::platform::{ClipboardText, LocalDateTime, SystemServices},
-    session::GameRuntime,
+    host::platform::{ClipboardRequest, ClipboardText, LocalDateTime, SystemServices},
 };
 
 #[repr(C)]
@@ -54,11 +53,11 @@ impl SystemHostV1 {
         Ok(Self { prefix, clipboard })
     }
 
-    pub(super) fn dispatch_clipboard(self, game: &mut GameRuntime) {
+    pub(super) fn dispatch_clipboard(self, requests: &[ClipboardRequest]) {
         let Some(callback) = self.clipboard else {
             return;
         };
-        for request in game.take_clipboard_requests() {
+        for request in requests {
             let (encoding, text) = match &request.text {
                 ClipboardText::Bytes(bytes) => (1, Bytes::of(bytes)),
                 ClipboardText::Utf16(units) => (
