@@ -1,7 +1,7 @@
 use crate::{
     Result,
     audio::SIGNAL_WINDOWS,
-    host::model::ModelPlayer,
+    host::model::{LipSyncTrack, ModelPlayer},
     kcs::Host,
     task::{Command, CommandBuffers},
 };
@@ -10,6 +10,7 @@ use crate::{
 pub(super) struct VoiceBinding {
     channel: Option<u32>,
     active: bool,
+    authored: Option<bool>,
 }
 
 impl VoiceBinding {
@@ -25,6 +26,7 @@ impl VoiceBinding {
             return Ok(());
         }
         let target = sound_task(sender, host)?;
+        self.authored = None;
         if let Some(previous) = self.channel.filter(|&previous| Some(previous) != next) {
             sound_command(host, sender, target, 212, [previous, 0, 0], None)?;
             self.channel = None;
@@ -38,6 +40,7 @@ impl VoiceBinding {
 
     pub(super) fn player_replaced(&mut self) {
         self.active = false;
+        self.authored = None;
     }
 
     pub(super) fn update(
@@ -49,6 +52,18 @@ impl VoiceBinding {
         if let Some(channel) = self.channel {
             let target = sound_task(sender, host)?;
             if sound_command(host, sender, target, 186, [channel, 0, 0], None)? != 0 {
+                let authored = match self.authored {
+                    Some(authored) => authored,
+                    None => {
+                        let accepted = start_lip_track(host, sender, target, channel, player)?;
+                        self.authored = Some(accepted);
+                        accepted
+                    }
+                };
+                if authored {
+                    self.active = true;
+                    return Ok(());
+                }
                 let mut bytes = [0; SIGNAL_WINDOWS * 4];
                 let count =
                     sound_command(host, sender, target, 214, [channel, 0, 0], Some(&mut bytes))?
@@ -65,9 +80,52 @@ impl VoiceBinding {
         if self.active {
             player.update_lip_sync(None)?;
             self.active = false;
+            self.authored = None;
         }
         Ok(())
     }
+}
+
+fn start_lip_track(
+    host: &mut dyn Host,
+    sender: u32,
+    target: u32,
+    channel: u32,
+    player: &mut dyn ModelPlayer,
+) -> Result<bool> {
+    let arguments = [channel, 0, 0];
+    if sound_command(host, sender, target, 223, arguments, None)? == 0 {
+        return Ok(false);
+    }
+    for (code, kind) in [(221, LipSyncTrack::Pattern), (222, LipSyncTrack::Level)] {
+        let len = sound_command(host, sender, target, code, arguments, None)? as usize;
+        if len == 0 || len > crate::read::MAX_BYTES {
+            continue;
+        }
+        let mut bytes = vec![0; len];
+        let mut started = [0; 4];
+        let mut written = 0;
+        host.dispatch_task_command(
+            Command {
+                target,
+                sender,
+                code,
+                data: arguments,
+            },
+            &mut CommandBuffers {
+                data0: Some(&mut started),
+                data1: Some(&mut bytes),
+                ..Default::default()
+            },
+            &mut written,
+        )?;
+        if written as usize == len
+            && player.start_lip_track(kind, &bytes, u32::from_le_bytes(started))?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn sound_task(sender: u32, host: &mut dyn Host) -> Result<u32> {

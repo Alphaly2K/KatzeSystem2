@@ -92,9 +92,28 @@ pub enum ModelDifferenceScale {
     Value = 1,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum LipSyncTrack {
+    Pattern = 1,
+    Level = 2,
+}
+
 pub trait ModelPlayer {
+    /// Start a stored lip track at the voice's session timestamp. Return
+    /// `false` to let the runtime try another track or supply PCM levels.
+    fn start_lip_track(
+        &mut self,
+        _kind: LipSyncTrack,
+        _data: &[u8],
+        _started_ms: u32,
+    ) -> Result<bool> {
+        Ok(false)
+    }
+
     /// Update lip playback before sampling a frame. `levels` begins at the
-    /// voice playback cursor. `None` stops the current lip playback.
+    /// voice playback cursor and replaces an authored track. `None` stops
+    /// lip playback from either source.
     fn update_lip_sync(&mut self, _levels: Option<&[u32]>) -> Result<()> {
         Ok(())
     }

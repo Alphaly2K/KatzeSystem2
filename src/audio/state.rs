@@ -122,6 +122,7 @@ impl SoundState {
             .get_mut(selected as usize)
             .ok_or_else(|| Error::new(0, "声音组选择超出物理通道容量"))?;
         sound.file.clear();
+        sound.clear_voice_metadata();
         sound.source = None;
         sound.playback = Playback::default();
         sound.resampler = super::mix::Resampler::default();

@@ -7,7 +7,7 @@ use crate::{
         SET_EFFECTS_MODE, SET_TONE, START_ACTION,
     },
     host::model::MAX_CURRENT_DIFFERENCES_BYTES,
-    kcs::{Interpreter, NativeReturn, format_string},
+    kcs::{Host, Interpreter, NativeReturn, format_string},
     read,
     runtime::kind,
     task::CommandBuffers,
@@ -22,7 +22,7 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
     ) -> Result<NativeReturn> {
         if index == 925 {
             return Ok(NativeReturn::Value(u32::from(
-                self.resources.model_services.is_some(),
+                self.model_services_available(),
             )));
         }
         let target = read::u32_at(arguments, 0).ok();

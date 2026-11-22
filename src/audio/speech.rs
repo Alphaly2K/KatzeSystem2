@@ -57,6 +57,7 @@ impl SoundState {
         };
         let loaded = source.is_some();
         sound.file.clear();
+        sound.clear_voice_metadata();
         sound.source = source;
         sound.playback = playback;
         sound.resampler = Default::default();

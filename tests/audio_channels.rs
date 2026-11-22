@@ -27,6 +27,9 @@ struct Source {
     fail: bool,
     metadata: Option<Vec<u8>>,
     plv: Option<Vec<u8>>,
+    lpb: Option<Vec<u8>>,
+    lv: Option<Vec<u8>>,
+    dbt: Option<Vec<u8>>,
 }
 
 struct Resources(Rc<RefCell<Source>>);
@@ -54,6 +57,9 @@ impl ResourceServices for Resources {
             b"audio/corrupt.ogg" => Some(vec![1, 2, 3]),
             b"tag/tone.tag" => source.metadata.clone(),
             b"sound/tone.plv" => source.plv.clone(),
+            b"sound/tone.lpb" => source.lpb.clone(),
+            b"sound/tone.lv" => source.lv.clone(),
+            b"sound/tone.dbt" => source.dbt.clone(),
             _ => None,
         })
     }
@@ -1089,6 +1095,60 @@ fn channel_properties_keep_resource_defaults_and_update_only_the_linked_target()
         runtime.dispatch_command(0, command(191, 5)).unwrap(),
         (-43i32) as u32
     );
+}
+
+#[test]
+fn voice_metadata_queries_preserve_bytes_and_follow_the_loaded_channel() -> Result<()> {
+    struct ModelHost;
+    impl katze_system2::host::model::ModelServices for ModelHost {}
+
+    let (mut runtime, source) = setup();
+    let patterns = b"LPD\0fixture";
+    let levels = 40i32.to_le_bytes();
+    {
+        let mut resources = source.borrow_mut();
+        resources.lpb = Some(patterns.to_vec());
+        resources.lv = Some(levels.to_vec());
+        resources.dbt = Some(75i32.to_le_bytes().to_vec());
+    }
+    let query = |runtime: &mut Runtime<_>, code, channel, expected: &[u8]| -> Result<()> {
+        assert_eq!(
+            runtime.dispatch_command(0, command(code, channel))?,
+            expected.len() as u32
+        );
+        let mut bytes = vec![0xff; expected.len() + 1];
+        assert_eq!(
+            runtime.dispatch_command_with_buffers(
+                0,
+                command(code, channel),
+                &mut CommandBuffers {
+                    data1: Some(&mut bytes),
+                    ..Default::default()
+                }
+            )?,
+            expected.len() as u32
+        );
+        assert_eq!(&bytes[..expected.len()], expected);
+        assert_eq!(bytes[expected.len()], 0xff);
+        Ok(())
+    };
+    load(&mut runtime, &mut record(5, 1, 0, b"audio/tone.ogg"))?;
+    assert_eq!(runtime.dispatch_command(0, command(223, 5))?, 1);
+    query(&mut runtime, 221, 5, patterns)?;
+    query(&mut runtime, 222, 5, &levels)?;
+    runtime.dispatch_command(0, command(182, 5))?;
+    assert_eq!(runtime.dispatch_command(0, command(223, 5))?, 0);
+    query(&mut runtime, 221, 5, &[])?;
+
+    source.borrow_mut().lv = None;
+    source.borrow_mut().lpb = None;
+    load(&mut runtime, &mut record(5, 1, 0, b"audio/tone.ogg"))?;
+    assert_eq!(runtime.dispatch_command(0, command(223, 5))?, 0);
+    runtime.set_model_services(ModelHost);
+    load(&mut runtime, &mut record(5, 1, 0, b"audio/tone.ogg"))?;
+    assert_eq!(runtime.dispatch_command(0, command(223, 5))?, 1);
+    query(&mut runtime, 222, 5, &75i32.to_le_bytes())?;
+    Ok(())
 }
 
 #[test]

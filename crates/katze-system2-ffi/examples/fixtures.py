@@ -99,6 +99,8 @@ particle = b"".join([
 ])
 (root / "particle.kcs").write_bytes(kcs(particle, [(64, b"effect"), (80, b"fx.eff")]))
 (root / "fx.eff").write_bytes(b"synthetic host effect")
+(root / "tone.lpb").write_bytes(b"LPD\0" + words(1, 32, 1, 0) + bytes(32))
+(root / "tone.dbt").write_bytes(words(30, 45, 65))
 
 model = b"".join([
     native(66, 34, 0, 64),

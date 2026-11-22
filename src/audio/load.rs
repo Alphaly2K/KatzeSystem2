@@ -10,6 +10,7 @@ impl SoundState {
         services: Option<&mut dyn ResourceServices>,
         output: &mut u32,
         code: u32,
+        model_services: bool,
     ) -> Result<()> {
         let grouped = code >= 206;
         let whole = code & 1 != 0;
@@ -57,7 +58,7 @@ impl SoundState {
         let services = services.ok_or_else(|| Error::new(0, "宿主未提供声音资源服务"))?;
         let sound = &mut self.channels[physical as usize];
         sound.file.clear();
-        sound.authored_signal = None;
+        sound.clear_voice_metadata();
         sound.source = None;
         sound.playback = Playback::default();
         sound.resampler = super::mix::Resampler::default();
@@ -109,7 +110,12 @@ impl SoundState {
             self.channels[logical as usize].linked = Some(physical);
         }
         self.output_replace(physical as usize);
-        load_metadata(services, name, &mut self.channels[physical as usize])
+        load_metadata(
+            services,
+            name,
+            &mut self.channels[physical as usize],
+            model_services,
+        )
     }
 }
 
@@ -132,10 +138,14 @@ fn load_metadata(
     services: &mut dyn ResourceServices,
     file: &[u8],
     sound: &mut super::SoundChannel,
+    model_services: bool,
 ) -> Result<()> {
     let stem = metadata_stem(file);
     load_tags(services, stem, &mut sound.tags)?;
-    for extension in [b"plv".as_slice(), b"lpb", b"lv"] {
+    for extension in [b"plv".as_slice(), b"lpb", b"lv", b"dbt"] {
+        if extension == b"dbt" && (!model_services || sound.lip_levels.is_some()) {
+            break;
+        }
         let mut name = services.resolve(b"sound", stem)?;
         name.truncate(
             name.iter()
@@ -152,10 +162,14 @@ fn load_metadata(
             .read(&name, ResourceMode::LooseFirst)?
             .filter(|bytes| !bytes.is_empty())
         {
-            if extension == b"plv" {
-                sound.authored_signal = super::signal::AuthoredSignal::parse(&bytes)?;
-            } else {
-                return Err(Error::new(0, "声音附加资源内容尚未接入"));
+            if bytes.len() > read::MAX_BYTES {
+                return Err(Error::new(0, "声音附加资源超过容量"));
+            }
+            match extension {
+                b"plv" => sound.authored_signal = super::signal::AuthoredSignal::parse(&bytes)?,
+                b"lpb" => sound.lip_patterns = Some(bytes.into()),
+                b"lv" | b"dbt" => sound.lip_levels = Some(bytes.into()),
+                _ => unreachable!(),
             }
         }
     }

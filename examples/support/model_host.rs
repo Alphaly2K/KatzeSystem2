@@ -3,8 +3,9 @@ use katze_system2::{
     host::{
         graphics::Surface,
         model::{
-            MAX_BODY_OPTIONS_BYTES, MAX_CURRENT_DIFFERENCES_BYTES, ModelDifferenceScale,
-            ModelFrame, ModelPlayer, ModelSelection, ModelServices, ModelSetting,
+            LipSyncTrack, MAX_BODY_OPTIONS_BYTES, MAX_CURRENT_DIFFERENCES_BYTES,
+            ModelDifferenceScale, ModelFrame, ModelPlayer, ModelSelection, ModelServices,
+            ModelSetting,
         },
         resources::ResourceServices,
         storage::SharedSource,
@@ -32,6 +33,7 @@ const LOAD_TRANSITIONS: u16 = 64;
 const ACTION_CONTROL: u16 = 128;
 const DIFFERENCE_CONTROL: u16 = 256;
 const LIP_SYNC: u16 = 512;
+const LIP_TRACK: u16 = 1024;
 
 #[derive(Default)]
 struct Configuration {
@@ -270,6 +272,22 @@ impl Player {
 }
 
 impl ModelPlayer for Player {
+    fn start_lip_track(
+        &mut self,
+        kind: LipSyncTrack,
+        data: &[u8],
+        started_ms: u32,
+    ) -> Result<bool> {
+        self.sync_configuration()?;
+        let required = LIP_SYNC | LIP_TRACK;
+        if self.capabilities & required != required {
+            return Ok(false);
+        }
+        self.write_words(b'J', &[kind as u32, started_ms])?;
+        write_field(&mut self.input, data).map_err(host_error)?;
+        self.accepted()
+    }
+
     fn update_lip_sync(&mut self, levels: Option<&[u32]>) -> Result<()> {
         self.sync_configuration()?;
         if self.capabilities & LIP_SYNC != 0 {

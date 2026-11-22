@@ -34,7 +34,8 @@ typedef struct Host {
     size_t model_opened, model_closed, model_options, model_body, model_mode;
     size_t model_body_defaults;
     size_t model_controls;
-    size_t model_voice_updates, model_voice_nonzero, model_voice_stops;
+    size_t model_voice_updates, model_voice_nonzero, model_voice_stops, model_voice_tracks;
+    int model_authored_voice;
     size_t model_pending_checks, model_presented;
     uint32_t model_until;
     unsigned fullscreen_toggles, minimize_calls, close_confirmations, raised;
@@ -128,6 +129,10 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
     if (name_is(request->name.bytes, "model.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
         name = "model.kcs";
+    }
+    if (host->model_authored_voice) {
+        if (name_is(request->name.bytes, "tone.lpb")) name = "tone.lpb";
+        if (name_is(request->name.bytes, "tone.dbt")) name = "tone.dbt";
     }
     if (name_is(request->name.bytes, "model-ordinary.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
@@ -442,9 +447,23 @@ static KatzeStatus update_actor_lip_sync(uint64_t context, uint64_t token, uint3
         ++host->model_voice_updates;
         host->model_voice_nonzero += levels[0] != 0;
     } else {
-        assert(!levels && !count && host->model_voice_updates > 0);
+        assert(!levels && !count && (host->model_voice_updates > 0 || host->model_voice_tracks == 2));
         ++host->model_voice_stops;
     }
+    return KATZE_OK;
+}
+
+static KatzeStatus start_actor_lip_track(uint64_t context, uint64_t token, uint32_t kind,
+                                         KatzeBytes data, uint32_t started_ms) {
+    Host *host = host_of(context);
+    assert(token == 17 && started_ms == 17 && host->model_authored_voice);
+    if (host->model_voice_tracks++ == 0) {
+        assert(kind == KATZE_LIP_PATTERN && data.len == 52 && !memcmp(data.data, "LPD", 4));
+        return KATZE_ABSENT;
+    }
+    const uint8_t expected[] = {30, 0, 0, 0, 45, 0, 0, 0, 65, 0, 0, 0};
+    assert(host->model_voice_tracks == 2 && kind == KATZE_LIP_LEVEL);
+    assert(data.len == sizeof(expected) && !memcmp(data.data, expected, sizeof(expected)));
     return KATZE_OK;
 }
 
@@ -1062,41 +1081,47 @@ int main(int argc, char *argv[]) {
     assert(model.model_pending_checks > 1 && model.model_presented > 1 && model.model_presented < 12);
     must(api->destroy(model.session));
     assert(model.model_closed == 1 && model.opened == model.closed);
-    Host actor = { .root = argv[2] };
-    KatzeHost actor_services = services;
-    actor_services.context = (uint64_t)(uintptr_t)&actor;
-    KatzeModelHost actor_model = model_host;
-    actor_model.context = actor_services.context;
-    actor_model.start_action = start_model_action;
-    actor_model.action_active = query_model_action;
-    actor_model.advance_action = advance_model_action;
-    actor_model.clear_actions = clear_model_actions;
-    actor_model.attribute = model_attribute;
-    actor_model.set_differences = set_model_differences;
-    actor_model.current_differences = current_model_differences;
-    actor_model.set_difference_scale = set_model_difference_scale;
-    actor_model.set_effects_mode = set_actor_effects_mode;
-    actor_model.clear_effects = clear_actor_effects;
-    actor_model.update_lip_sync = update_actor_lip_sync;
-    KatzeCreateInfo actor_create = model_create;
-    actor_create.host = &actor_services;
-    actor_create.entry = (KatzeBytes)BYTES("model-ordinary");
-    actor_create.model = &actor_model;
-    must(api->create(&actor_create, &actor.session));
-    float voice_pcm[4096];
-    for (uint32_t tick = 1; tick <= 4; ++tick) {
-        KatzeFrameTime time = { tick, 1, 17 * tick };
-        uint32_t flags;
-        must(api->step(actor.session, &time, &flags));
-        must(api->present(actor.session));
-        if (tick <= 2) {
-            must(api->mix_stereo(actor.session, 44100, voice_pcm, tick == 1 ? 64 : 2048));
+    for (int authored = 0; authored < 2; ++authored) {
+        Host actor = { .root = argv[2], .model_authored_voice = authored };
+        KatzeHost actor_services = services;
+        actor_services.context = (uint64_t)(uintptr_t)&actor;
+        KatzeModelHost actor_model = model_host;
+        actor_model.context = actor_services.context;
+        actor_model.start_action = start_model_action;
+        actor_model.action_active = query_model_action;
+        actor_model.advance_action = advance_model_action;
+        actor_model.clear_actions = clear_model_actions;
+        actor_model.attribute = model_attribute;
+        actor_model.set_differences = set_model_differences;
+        actor_model.current_differences = current_model_differences;
+        actor_model.set_difference_scale = set_model_difference_scale;
+        actor_model.set_effects_mode = set_actor_effects_mode;
+        actor_model.clear_effects = clear_actor_effects;
+        actor_model.update_lip_sync = update_actor_lip_sync;
+        actor_model.start_lip_track = start_actor_lip_track;
+        KatzeCreateInfo actor_create = model_create;
+        actor_create.host = &actor_services;
+        actor_create.entry = (KatzeBytes)BYTES("model-ordinary");
+        actor_create.model = &actor_model;
+        must(api->create(&actor_create, &actor.session));
+        float voice_pcm[4096];
+        for (uint32_t tick = 1; tick <= 4; ++tick) {
+            KatzeFrameTime time = { tick, 1, 17 * tick };
+            uint32_t flags;
+            must(api->step(actor.session, &time, &flags));
+            must(api->present(actor.session));
+            if (tick <= 2) {
+                must(api->mix_stereo(actor.session, 44100, voice_pcm, tick == 1 ? 64 : 2048));
+            }
         }
+        assert(actor.model_voice_stops == 1);
+        assert(actor.model_voice_tracks == (authored ? 2u : 0u));
+        assert(actor.model_voice_updates == (authored ? 0u : 2u));
+        assert(actor.model_voice_nonzero == (authored ? 0u : 1u));
+        assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 18 && actor.model_presented > 0);
+        must(api->destroy(actor.session));
+        assert(actor.model_closed == 1 && actor.opened == actor.closed);
     }
-    assert(actor.model_voice_updates == 2 && actor.model_voice_nonzero == 1 && actor.model_voice_stops == 1);
-    assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 18 && actor.model_presented > 0);
-    must(api->destroy(actor.session));
-    assert(actor.model_closed == 1 && actor.opened == actor.closed);
     Host window = { .root = argv[2] };
     KatzeHost window_services = services;
     window_services.context = (uint64_t)(uintptr_t)&window;

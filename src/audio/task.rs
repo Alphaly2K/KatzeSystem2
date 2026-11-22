@@ -124,8 +124,14 @@ impl TaskObject for SoundObject {
                         .data1
                         .as_deref()
                         .ok_or_else(|| Error::new(0, "声音装载缺少记录缓冲区"))?;
-                    self.audio
-                        .load(bytes, host.resource_services(), output, command.code)?;
+                    let model_services = host.model_services_available();
+                    self.audio.load(
+                        bytes,
+                        host.resource_services(),
+                        output,
+                        command.code,
+                        model_services,
+                    )?;
                 }
                 return Ok(CommandOutcome::finished(false));
             }
@@ -134,8 +140,14 @@ impl TaskObject for SoundObject {
                     .data1
                     .as_deref()
                     .ok_or_else(|| Error::new(0, "声音分组装载缺少记录缓冲区"))?;
-                self.audio
-                    .load(bytes, host.resource_services(), output, command.code)?;
+                let model_services = host.model_services_available();
+                self.audio.load(
+                    bytes,
+                    host.resource_services(),
+                    output,
+                    command.code,
+                    model_services,
+                )?;
                 return Ok(CommandOutcome::finished(false));
             }
             225..=227 => {
@@ -262,6 +274,39 @@ impl TaskObject for SoundObject {
             }
             186 => {
                 *output = u32::from(self.audio.is_playing(command.data[0]));
+                return Ok(CommandOutcome::finished(false));
+            }
+            221..=223 => {
+                *output = 0;
+                if let Some(index) = self.audio.property_channel(command.data[0]) {
+                    let sound = &self.audio.channels[index];
+                    if command.code == 223 {
+                        *output =
+                            u32::from(sound.lip_patterns.is_some() || sound.lip_levels.is_some());
+                    } else {
+                        let data = if command.code == 221 {
+                            &sound.lip_patterns
+                        } else {
+                            &sound.lip_levels
+                        };
+                        if let Some(data) = data {
+                            if let Some(started) = buffers.data0.as_deref_mut() {
+                                let destination = started
+                                    .get_mut(..4)
+                                    .ok_or_else(|| Error::new(0, "声音口型时间缓冲区不足"))?;
+                                destination.copy_from_slice(&sound.started_tick.to_le_bytes());
+                            }
+                            *output = data.len() as u32;
+                            if let Some(destination) = buffers
+                                .data1
+                                .as_deref_mut()
+                                .and_then(|b| b.get_mut(..data.len()))
+                            {
+                                destination.copy_from_slice(data);
+                            }
+                        }
+                    }
+                }
                 return Ok(CommandOutcome::finished(false));
             }
             219 => {

@@ -289,6 +289,11 @@ enum {
     KATZE_MODEL_DIFFERENCE_VALUE = 1,
 };
 
+enum {
+    KATZE_LIP_PATTERN = 1,
+    KATZE_LIP_LEVEL = 2,
+};
+
 /* open, frame and close are required. Each successful open transfers a token
  * (zero is allowed). The PSZ reader may be copied and used on the session
  * thread during model callbacks until close returns. Other input bytes are
@@ -347,6 +352,11 @@ typedef struct KatzeModelHost {
      * ends lip playback and passes NULL and zero for levels and count. */
     KatzeStatus (*update_lip_sync)(uint64_t context, uint64_t token, uint32_t playing,
                                    const uint32_t *levels, size_t count);
+    /* Requires update_lip_sync for stop notifications. Copy data before the
+     * callback returns. started_ms uses the same clock as frame. Return
+     * ABSENT to try another track or use the PCM signal. */
+    KatzeStatus (*start_lip_track)(uint64_t context, uint64_t token, uint32_t kind,
+                                  KatzeBytes data, uint32_t started_ms);
 } KatzeModelHost;
 
 /* toggle_fullscreen, minimize and confirm_close are required. Write the

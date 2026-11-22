@@ -337,6 +337,10 @@ impl<F: ObjectFactory> Host for ObjectHost<'_, F> {
         }
     }
 
+    fn model_services_available(&self) -> bool {
+        self.resources.model_services.is_some()
+    }
+
     fn open_model(
         &mut self,
         selection: &[u8],

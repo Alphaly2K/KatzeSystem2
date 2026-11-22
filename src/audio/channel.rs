@@ -1,5 +1,6 @@
 use super::playback::Playback;
 use super::{Pcm, Source};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct ChannelClock {
@@ -13,6 +14,8 @@ pub struct SoundChannel {
     pub(super) clock: ChannelClock,
     pub(super) signal_enabled: bool,
     pub(super) authored_signal: Option<super::signal::AuthoredSignal>,
+    pub(super) lip_patterns: Option<Arc<[u8]>>,
+    pub(super) lip_levels: Option<Arc<[u8]>>,
     pub(super) file: Vec<u8>,
     pub(super) tags: std::collections::BTreeMap<Vec<u8>, u32>,
     pub(super) source: Option<Source>,
@@ -43,6 +46,8 @@ impl Default for SoundChannel {
             clock: ChannelClock::default(),
             signal_enabled: false,
             authored_signal: None,
+            lip_patterns: None,
+            lip_levels: None,
             file: Vec::new(),
             tags: Default::default(),
             source: None,
@@ -199,9 +204,15 @@ impl SoundChannel {
         })
     }
 
+    pub(super) fn clear_voice_metadata(&mut self) {
+        self.authored_signal = None;
+        self.lip_patterns = None;
+        self.lip_levels = None;
+    }
+
     pub(super) fn unload(&mut self) {
         self.file.clear();
-        self.authored_signal = None;
+        self.clear_voice_metadata();
         self.source = None;
         self.playback = Playback::default();
         self.resampler = super::mix::Resampler::default();

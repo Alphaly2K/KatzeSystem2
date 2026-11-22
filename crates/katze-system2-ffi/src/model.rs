@@ -4,8 +4,9 @@ use katze_system2::{
     host::{
         graphics::Surface,
         model::{
-            MAX_BODY_OPTIONS_BYTES, MAX_CURRENT_DIFFERENCES_BYTES, ModelDifferenceScale,
-            ModelFrame, ModelPlayer, ModelSelection, ModelServices, ModelSetting,
+            LipSyncTrack, MAX_BODY_OPTIONS_BYTES, MAX_CURRENT_DIFFERENCES_BYTES,
+            ModelDifferenceScale, ModelFrame, ModelPlayer, ModelSelection, ModelServices,
+            ModelSetting,
         },
         resources::ResourceServices,
         storage::SharedSource,
@@ -74,6 +75,7 @@ pub struct ModelHostCallbacks {
     set_difference_scale: Option<unsafe extern "C" fn(u64, u64, u32, Bytes, f32) -> Status>,
     clear_effects: Option<ActionControl>,
     update_lip_sync: Option<unsafe extern "C" fn(u64, u64, u32, *const u32, usize) -> Status>,
+    start_lip_track: Option<unsafe extern "C" fn(u64, u64, u32, Bytes, u32) -> Status>,
 }
 
 #[derive(Clone, Copy)]
@@ -200,6 +202,29 @@ struct Player {
 }
 
 impl ModelPlayer for Player {
+    fn start_lip_track(
+        &mut self,
+        kind: LipSyncTrack,
+        data: &[u8],
+        started_ms: u32,
+    ) -> Result<bool> {
+        let callbacks = self.services.callbacks;
+        let (Some(callback), Some(_)) = (callbacks.start_lip_track, callbacks.update_lip_sync)
+        else {
+            return Ok(false);
+        };
+        let status = unsafe {
+            callback(
+                callbacks.context,
+                self.token,
+                kind as u32,
+                Bytes::of(data),
+                started_ms,
+            )
+        };
+        available(status, "start lip track")
+    }
+
     fn update_lip_sync(&mut self, levels: Option<&[u32]>) -> Result<()> {
         let callbacks = self.services.callbacks;
         if let Some(callback) = callbacks.update_lip_sync {

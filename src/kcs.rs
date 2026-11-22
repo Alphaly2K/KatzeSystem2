@@ -529,6 +529,10 @@ pub trait Host {
         None
     }
 
+    fn model_services_available(&self) -> bool {
+        false
+    }
+
     fn open_model(
         &mut self,
         _selection: &[u8],
@@ -873,6 +877,18 @@ impl<T: Host + ?Sized> Host for &mut T {
 
     fn effect_services(&mut self) -> Option<&mut dyn crate::host::effect::EffectServices> {
         (**self).effect_services()
+    }
+
+    fn model_services_available(&self) -> bool {
+        (**self).model_services_available()
+    }
+
+    fn open_model(
+        &mut self,
+        selection: &[u8],
+        transition: bool,
+    ) -> Result<Option<Box<dyn crate::host::model::ModelPlayer>>> {
+        (**self).open_model(selection, transition)
     }
 
     fn speech_synthesizer(&mut self) -> Option<&mut dyn crate::host::audio::SpeechSynthesizer> {
