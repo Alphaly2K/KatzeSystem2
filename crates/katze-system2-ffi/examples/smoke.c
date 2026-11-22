@@ -19,6 +19,7 @@ typedef struct Host {
     int worker_known;
     size_t opened, closed;
     size_t polls, presented, readbacks;
+    KatzeKeyBinding confirm;
     size_t triangles;
     size_t appended;
     size_t file_opens, file_closes;
@@ -99,6 +100,9 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
     } else if (name_is(request->name.bytes, "movie.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
         name = "movie.kcs";
+    } else if (name_is(request->name.bytes, "bindings.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "bindings.kcs";
     } else if (name_is(request->name.bytes, "sample.movie")) {
         assert(request->mode == KATZE_LOOSE_FIRST);
         name = "sample.movie";
@@ -406,6 +410,44 @@ static KatzeStatus input(uint64_t context, uint32_t operation, KatzeInputState *
     Host *host = host_of(context);
     if (operation == KATZE_INPUT_POLL) ++host->polls;
     if (operation == KATZE_INPUT_KEY) state->repeat = 0;
+    return KATZE_OK;
+}
+
+static KatzeStatus configure_input(uint64_t context, const KatzeKeyBinding *bindings, size_t count) {
+    Host *host = host_of(context);
+    assert(!host->polls && !host->confirm.enabled && count == 80);
+    assert(bindings[0].enabled && !bindings[1].enabled && bindings[79].enabled);
+    assert(bindings[0].codes[KATZE_DEVICE_KEYBOARD][2] == 13);
+    assert(bindings[0].repeat[KATZE_DEVICE_KEYBOARD][2] == 7);
+    assert(bindings[0].codes[KATZE_DEVICE_TOUCH][0] == 5);
+    assert(bindings[79].codes[KATZE_DEVICE_JOYPAD][3] == 6);
+    host->confirm = bindings[0];
+    return KATZE_OK;
+}
+
+static KatzeStatus input_confirm(uint64_t context, uint32_t operation, KatzeInputState *state) {
+    Host *host = host_of(context);
+    assert(host->confirm.enabled);
+    if (operation == KATZE_INPUT_POLL) ++host->polls;
+    if (operation == KATZE_INPUT_KEY) {
+        const uint8_t enter = 13;
+        const int pressed = host->polls == 1 && state->key == 0 &&
+                            host->confirm.codes[KATZE_DEVICE_KEYBOARD][state->group] == enter;
+        state->value = pressed ? 1 : 0;
+        state->repeat = pressed && state->repeat ?
+                        host->confirm.repeat[KATZE_DEVICE_KEYBOARD][state->group] : 0;
+    }
+    return KATZE_OK;
+}
+
+static KatzeStatus store_bindings(uint64_t context, const KatzeStoreRequest *request,
+                                  KatzeStoreMetadata *metadata) {
+    (void)metadata;
+    Host *host = host_of(context);
+    assert(request->operation == KATZE_FILE_APPEND && request->task_id == 3);
+    assert(name_is(request->name.bytes, "bindings.log") && host->appended < 2);
+    assert(name_is(request->data, host->appended == 0 ? "1\r\n" : "0\r\n"));
+    ++host->appended;
     return KATZE_OK;
 }
 
@@ -1614,9 +1656,38 @@ int main(int argc, char *argv[]) {
     assert(folder.file_opens == 1 && folder.file_closes == 1);
     must(api->destroy(folder.session));
     assert(folder.opened == folder.closed);
+    Host bindings = { .root = argv[2] };
+    const KatzeHost binding_host = {
+        .struct_size = sizeof(binding_host), .context = (uint64_t)(uintptr_t)&bindings,
+        .open = open_source, .read_at = read_source, .close = close_source,
+        .store = store_bindings, .input = input_confirm, .configure_input = configure_input,
+    };
+    const KatzeCreateInfo binding_create = {
+        .struct_size = sizeof(binding_create), .host = &binding_host, .entry = BYTES("bindings"),
+        .startup_xml = BYTES("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                             "<document><SCREEN><width>64</width><height>48</height></SCREEN>"
+                             "<INT><int00><name>kcs</name><ext>kcs</ext></int00></INT>"
+                             "<KEYCUSTOMIZE><key00><name>Confirm</name><keyboard3>32</keyboard3>"
+                             "<rep_keyboard3>2</rep_keyboard3><touch1>5</touch1></key00>"
+                             "<key79><name>Last</name><joypad4>6</joypad4></key79>"
+                             "</KEYCUSTOMIZE></document>"),
+        .user_settings_xml = BYTES("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                                    "<document><KEY><kb3_00>13</kb3_00><kb3r_00>7</kb3r_00>"
+                                    "</KEY></document>"),
+    };
+    must(api->create(&binding_create, &bindings.session));
+    assert(bindings.confirm.enabled);
+    for (uint32_t tick = 1; tick <= 2; ++tick) {
+        time = (KatzeFrameTime){tick, 1, 17 * tick};
+        must(api->step(bindings.session, &time, &flags));
+        assert(!flags);
+    }
+    assert(bindings.appended == 2 && bindings.polls == 2);
+    must(api->destroy(bindings.session));
+    assert(bindings.opened == bindings.closed);
     Host text = { .root = argv[2] };
     check_text_entry(&text, create);
     assert(!dlclose(library));
-    puts("C host: version negotiation, thread isolation, saves, file output, directory expansion, archive export, readback, movie, PCM, particles, models, window requests and state, system requests, clipboard, text entry, sequence capture and shutdown passed");
+    puts("C host: version negotiation, thread isolation, saves, file output, directory expansion, archive export, readback, movie, PCM, particles, models, window requests and state, system requests, clipboard, text entry, input bindings, sequence capture and shutdown passed");
     return 0;
 }

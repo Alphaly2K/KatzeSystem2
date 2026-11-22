@@ -4,7 +4,7 @@ use katze_system2::{Error, Result};
 mod input;
 mod storage;
 
-pub(super) use input::Input;
+pub(super) use input::{ConfigureInput, Input};
 pub(super) use storage::{Close, Open, ReadAt, Resources, Store};
 
 #[derive(Clone, Copy)]

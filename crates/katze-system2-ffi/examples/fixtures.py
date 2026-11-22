@@ -327,3 +327,9 @@ text_entry = b"".join([
     (64, "猫".encode("cp932")), (96, b"input.log"),
     (112, b"%d[G0]:%s[G4]"), (128, b""),
 ]))
+
+read_key = native(285, 0) + instruction(0x26, 0) + native(567, 64, 80)
+(root / "bindings.kcs").write_bytes(kcs(
+    read_key + native(65) + read_key + instruction(0x3B),
+    [(64, b"bindings.log"), (80, b"%d[G0]")],
+))

@@ -17,7 +17,7 @@ use graphics::Render;
 use model::ModelHostCallbacks;
 use movie::MovieHostCallbacks;
 use particle::ParticleHostCallbacks;
-use services::{Close, Host, Input, Open, ReadAt, Store};
+use services::{Close, ConfigureInput, Host, Input, Open, ReadAt, Store};
 use session::Create;
 use std::{cell::RefCell, fmt::Display, mem::size_of, panic, ptr, slice};
 use system::SystemHostCallbacks;
@@ -152,6 +152,7 @@ pub struct HostCallbacks {
     store: Option<Store>,
     input: Option<Input>,
     render: Option<Render>,
+    configure_input: Option<ConfigureInput>,
 }
 
 #[repr(C)]

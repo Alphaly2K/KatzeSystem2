@@ -90,6 +90,20 @@ typedef KatzeStatus (*KatzeStore)(uint64_t context, const KatzeStoreRequest *,
                                  KatzeStoreMetadata *);
 
 enum {
+    KATZE_DEVICE_KEYBOARD = 0, KATZE_DEVICE_MOUSE, KATZE_DEVICE_JOYPAD, KATZE_DEVICE_TOUCH
+};
+typedef struct KatzeKeyBinding {
+    uint32_t enabled;
+    uint8_t codes[4][4]; /* Indexed by device, then group (0 to 3). */
+    uint32_t repeat[4][4]; /* Same indices as codes. */
+} KatzeKeyBinding;
+/* Called once during create, before input queries, with 80 logical key bindings.
+ * User overrides are already applied. Copy any retained data before returning.
+ * Return OK or ABSENT to continue. Other statuses stop creation. */
+typedef KatzeStatus (*KatzeConfigureInput)(uint64_t context, const KatzeKeyBinding *bindings,
+                                          size_t count);
+
+enum {
     KATZE_INPUT_POLL = 1, KATZE_INPUT_POINTER, KATZE_INPUT_KEY, KATZE_INPUT_TAKE_WHEEL,
     KATZE_INPUT_FOREGROUND, KATZE_INPUT_FINISH, KATZE_INPUT_COMMIT, KATZE_INPUT_HISTORY,
     KATZE_INPUT_SHOW_CURSOR, KATZE_INPUT_CURSOR_VISIBLE, KATZE_INPUT_SET_POINTER,
@@ -165,6 +179,7 @@ typedef struct KatzeHost {
     KatzeStore store; /* Optional. Omission returns KATZE_ABSENT for storage requests. */
     KatzeInput input; /* Optional. Defaults to a focused device with no input. */
     KatzeRender render; /* Optional for sessions that skip presentation and readback. */
+    KatzeConfigureInput configure_input; /* Optional startup binding notification. */
 } KatzeHost;
 
 typedef struct KatzeMovieInput {

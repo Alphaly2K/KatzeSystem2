@@ -1,8 +1,17 @@
 use super::{Host, Status, callback_status};
 use katze_system2::{
     Error, Result,
-    host::input::{InputDevice, KeySample, PointerSample},
+    host::input::{DeviceBinding, InputDevice, KeySample, PointerSample},
 };
+
+#[repr(C)]
+pub struct KeyBinding {
+    enabled: u32,
+    codes: [[u8; 4]; 4],
+    repeat: [[u32; 4]; 4],
+}
+
+pub type ConfigureInput = unsafe extern "C" fn(u64, *const KeyBinding, usize) -> Status;
 
 #[repr(C)]
 #[derive(Default)]
@@ -37,6 +46,19 @@ enum Operation {
 }
 
 impl Host {
+    pub(crate) fn configure_input(self, bindings: &[DeviceBinding; 80]) -> Result<()> {
+        if let Some(configure) = self.0.configure_input {
+            let bindings = bindings.map(|binding| KeyBinding {
+                enabled: binding.enabled,
+                codes: binding.codes,
+                repeat: binding.repeat,
+            });
+            let status = unsafe { configure(self.0.context, bindings.as_ptr(), bindings.len()) };
+            callback_status(status, "configure_input")?;
+        }
+        Ok(())
+    }
+
     fn input(self, op: Operation, mut state: InputState) -> Result<InputState> {
         if let Some(input) = self.0.input {
             let status = unsafe { input(self.0.context, op as u32, &mut state) };

@@ -119,6 +119,9 @@ impl Create {
             )
             .map_err(Failure::runtime)?;
         setup.configure_canvas(size).map_err(Failure::runtime)?;
+        if let Some(bindings) = setup.startup_input_bindings() {
+            host.configure_input(bindings).map_err(Failure::runtime)?;
+        }
         setup.set_input_device(host).map_err(Failure::runtime)?;
         setup.set_save_services(host);
         if let Some(export) = self.export {
