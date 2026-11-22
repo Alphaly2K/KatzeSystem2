@@ -188,6 +188,9 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
         if index == 268 {
             if layer {
                 self.resources.remove_plane_movie(self.objects, handle);
+                if self.resources.movie.is_some() {
+                    return Ok(NativeReturn::Value(1));
+                }
             } else {
                 let movie = self
                     .resources

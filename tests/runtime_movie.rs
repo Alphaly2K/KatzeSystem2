@@ -587,6 +587,53 @@ fn plane_movie_sources_release_on_replacement_failure_and_task_cleanup() {
 
 #[test]
 #[cfg(feature = "builtin-mpeg")]
+fn releasing_a_plane_movie_preserves_exclusive_movie_drawing_state() {
+    let mut code = Vec::new();
+    call(&mut code, 701, &[3, 64], false);
+    call(&mut code, 702, &[3], false);
+    instruction(&mut code, 0x26, &[0]);
+    call(&mut code, 266, &[0], true);
+    call(&mut code, 265, &[64], false);
+    instruction(&mut code, 0x26, &[4]);
+    code.extend([0x25, 0x13]);
+    code.extend(4u32.to_le_bytes());
+    instruction(&mut code, 0x25, &[0]);
+    instruction(&mut code, 0x2b, &[266, 8]);
+    instruction(&mut code, 0x26, &[12]);
+    call(&mut code, 65, &[], false);
+    call(&mut code, 268, &[], true);
+    instruction(&mut code, 0x26, &[8]);
+    call(&mut code, 702, &[3], false);
+    instruction(&mut code, 0x26, &[0]);
+    call(&mut code, 65, &[], false);
+    code.extend([0x25, 0x13]);
+    code.extend(4u32.to_le_bytes());
+    instruction(&mut code, 0x2b, &[268, 4]);
+    instruction(&mut code, 0x3b, &[]);
+
+    let mut runtime = setup(code, 4096, b"clip_%u[G128].mpg\0");
+    runtime.set_movie_decoder_factory(MpegDecoderFactory);
+    runtime.create(0, kind::PLANE, b"movie", b"").unwrap();
+    runtime.update(0, 1).unwrap();
+    assert_ne!(word(&runtime, 0), 0);
+    assert_ne!(word(&runtime, 4), 0);
+    assert_eq!(word(&runtime, 12), 1);
+    assert!(runtime.has_exclusive_movie());
+    assert!(!runtime.drawing().enabled);
+
+    runtime.update(1, 1).unwrap();
+    assert_eq!(word(&runtime, 8), 1);
+    assert_eq!(word(&runtime, 0), 0);
+    assert!(runtime.has_exclusive_movie());
+    assert!(!runtime.drawing().enabled);
+
+    runtime.update(2, 1).unwrap();
+    assert!(!runtime.has_exclusive_movie());
+    assert!(runtime.drawing().enabled);
+}
+
+#[test]
+#[cfg(feature = "builtin-mpeg")]
 fn plane_movie_handles_play_transform_mix_and_release_independently() {
     use katze_system2::{
         audio::SoundState, graphics::Transform, host::graphics::TextureSource, movie::Player,
