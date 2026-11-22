@@ -132,10 +132,8 @@ impl Create {
                 ScriptSettings::from_bytes(&self.script_settings).map_err(Failure::runtime)?,
             );
         }
-        if host.0.store.is_some() {
-            setup.set_file_services(host);
-            setup.set_configuration_services(host);
-        }
+        setup.set_file_services(host);
+        setup.set_configuration_services(host);
         if host.0.render.is_some() {
             setup.set_readback_backend(host);
         }

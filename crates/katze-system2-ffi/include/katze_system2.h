@@ -162,7 +162,7 @@ typedef struct KatzeHost {
     KatzeOpen open;
     KatzeReadAt read_at;
     KatzeClose close;
-    KatzeStore store; /* Optional persistence. */
+    KatzeStore store; /* Optional. Omission returns KATZE_ABSENT for storage requests. */
     KatzeInput input; /* Optional. Defaults to a focused device with no input. */
     KatzeRender render; /* Optional for sessions that skip presentation and readback. */
 } KatzeHost;

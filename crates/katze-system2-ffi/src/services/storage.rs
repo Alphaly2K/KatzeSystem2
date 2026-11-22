@@ -176,10 +176,9 @@ impl Host {
     }
 
     fn store_request(self, request: StoreRequest) -> Result<Option<StoreMetadata>> {
-        let store = self
-            .0
-            .store
-            .ok_or_else(|| Error::new(0, "Host persistence callback is not configured"))?;
+        let Some(store) = self.0.store else {
+            return Ok(None);
+        };
         let mut metadata = StoreMetadata::default();
         let status = unsafe { store(self.0.context, &request, &mut metadata) };
         Ok(callback_status(status, "store")?.then_some(metadata))

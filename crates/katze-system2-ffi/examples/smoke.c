@@ -44,6 +44,9 @@ typedef struct Host {
     unsigned property_requests, menu_rebuilds, menu_items;
     unsigned system_requests;
     unsigned export_mode, export_stage, bundles_opened;
+    uint8_t saved[512];
+    size_t save_len, save_reads;
+    unsigned save_active, save_stage, save_read_only;
 } Host;
 
 static Host *host_of(uint64_t context) {
@@ -77,6 +80,16 @@ static int name_is(KatzeBytes name, const char *expected) {
 static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request,
                                KatzeSource *source) {
     Host *host = host_of(context);
+    if (request->kind == KATZE_OPEN_SAVE && name_is(request->name.bytes, "slot.css")) {
+        assert(request->task_id == 3 && request->mode == 0);
+        assert(request->name.encoding == KATZE_NAME_CP932);
+        if (!host->save_active) return KATZE_ABSENT;
+        source->token = 0;
+        source->len = host->save_len;
+        ++host->opened;
+        ++host->save_reads;
+        return KATZE_OK;
+    }
     if (request->kind != KATZE_OPEN_RESOURCE || request->name.encoding != KATZE_NAME_CP932)
         return KATZE_ABSENT;
     const char *name = NULL;
@@ -130,6 +143,10 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
         assert(host->bundles_opened++ == 0);
         name = "bundle.pack";
     }
+    if (name_is(request->name.bytes, "saves.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "saves.kcs";
+    }
     if (name_is(request->name.bytes, "folders.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
         name = "folders.kcs";
@@ -176,7 +193,15 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
 
 static KatzeStatus read_source(uint64_t context, uint64_t token, uint64_t offset,
                                uint8_t *output, size_t capacity, size_t *count) {
-    host_of(context);
+    Host *host = host_of(context);
+    if (!token) {
+        assert(host->save_active && offset < host->save_len);
+        size_t available = host->save_len - (size_t)offset;
+        *count = available < capacity ? available : capacity;
+        if (*count > 5) *count = 5;
+        memcpy(output, host->saved + offset, *count);
+        return KATZE_OK;
+    }
     FILE *file = (FILE *)(uintptr_t)token;
     assert(!fseek(file, (long)offset, SEEK_SET));
     /* Exercise short reads on the script and sound snapshots. */
@@ -186,7 +211,7 @@ static KatzeStatus read_source(uint64_t context, uint64_t token, uint64_t offset
 
 static void close_source(uint64_t context, uint64_t token) {
     Host *host = host_of(context);
-    assert(!fclose((FILE *)(uintptr_t)token));
+    if (token) assert(!fclose((FILE *)(uintptr_t)token));
     ++host->closed;
 }
 
@@ -267,6 +292,57 @@ static KatzeStatus store_export(uint64_t context, const KatzeStoreRequest *reque
     assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "export.log"));
     assert(name_is(request->data, "1\r\n") && host->appended++ == 0);
     return KATZE_OK;
+}
+
+static KatzeStatus store_saves(uint64_t context, const KatzeStoreRequest *request,
+                                KatzeStoreMetadata *metadata) {
+    Host *host = host_of(context);
+    assert(request->task_id == 3 && !host->save_read_only);
+    switch (request->operation) {
+    case KATZE_SAVE_WRITE:
+        assert(host->save_stage++ == 0 && !host->save_active);
+        assert(request->data.len > 16 && request->data.len <= sizeof(host->saved));
+        assert(!memcmp(request->data.data, "CSS\0", 4));
+        memcpy(host->saved, request->data.data, request->data.len);
+        host->save_len = request->data.len;
+        host->save_active = 1;
+        break;
+    case KATZE_SAVE_PRESERVE_TIME:
+        assert(host->save_stage++ == 1 && host->save_active);
+        assert(request->data.len == host->save_len);
+        assert(!memcmp(request->data.data, host->saved, host->save_len));
+        break;
+    case KATZE_SAVE_MODIFIED_DATE: {
+        assert(host->save_stage++ == 2 && host->save_reads == 1);
+        const uint32_t date[] = {2024, 2, 29, 12, 34, 56};
+        memcpy(metadata->local_date, date, sizeof(date));
+        break;
+    }
+    case KATZE_CONFIG_MAIN:
+        assert(host->save_stage++ == 3 && request->name.bytes.len == 0);
+        assert(request->data.len > 32 && !memcmp(request->data.data, "<?xml", 5));
+        return KATZE_OK;
+    case KATZE_FILE_APPEND:
+        assert(host->save_stage++ == 4 && name_is(request->name.bytes, "saves.log"));
+        assert(name_is(request->data, "settings complete\r\n"));
+        return KATZE_OK;
+    case KATZE_SAVE_REMOVE:
+        assert(host->save_stage++ == 5 && host->save_active);
+        host->save_active = 0;
+        break;
+    default:
+        assert(0 && "Unexpected save operation");
+    }
+    assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "slot.css"));
+    return KATZE_OK;
+}
+
+static void save_result(uint64_t context, uint32_t task, uint32_t encoding, KatzeBytes text) {
+    Host *host = host_of(context);
+    assert(task == 3 && encoding == KATZE_CLIPBOARD_SCRIPT && host->system_requests++ == 0);
+    const char *expected = host->save_read_only ? "0/0/0/0/123/hello/123"
+                                               : "1/1/1/2024/123/hello/0";
+    assert(name_is(text, expected));
 }
 
 static KatzeStatus store_folders(uint64_t context, const KatzeStoreRequest *request,
@@ -1483,6 +1559,34 @@ int main(int argc, char *argv[]) {
         must(api->destroy(exported.session));
         assert(exported.opened == exported.closed);
     }
+    Host save = { .root = argv[2] };
+    Host read_only = { .root = argv[2], .save_read_only = 1, .save_active = 1 };
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        Host *current = mode ? &read_only : &save;
+        if (mode) {
+            memcpy(current->saved, save.saved, save.save_len);
+            current->save_len = save.save_len;
+        }
+        KatzeHost save_services = services;
+        save_services.context = (uint64_t)(uintptr_t)current;
+        save_services.store = mode ? NULL : store_saves;
+        const KatzeSystemHost save_system = {
+            .struct_size = sizeof(save_system), .context = save_services.context,
+            .clipboard = save_result,
+        };
+        static const KatzeBytes save_entry = BYTES("saves");
+        KatzeCreateInfo save_create = create;
+        save_create.host = &save_services;
+        save_create.system = &save_system;
+        save_create.entry = save_entry;
+        must(api->create(&save_create, &current->session));
+        time = (KatzeFrameTime){1, 1, 17};
+        must(api->step(current->session, &time, &flags));
+        assert(!flags && current->system_requests == 1 && current->save_reads == (mode ? 3 : 2));
+        assert(current->save_stage == (mode ? 0 : 6) && current->save_active == mode);
+        must(api->destroy(current->session));
+        assert(current->opened == current->closed);
+    }
     Host folder = { .root = argv[2] };
     KatzeHost folder_services = services;
     folder_services.context = (uint64_t)(uintptr_t)&folder;
@@ -1513,6 +1617,6 @@ int main(int argc, char *argv[]) {
     Host text = { .root = argv[2] };
     check_text_entry(&text, create);
     assert(!dlclose(library));
-    puts("C host: version negotiation, thread isolation, file output, directory expansion, archive export, readback, movie, PCM, particles, models, window requests and state, system requests, clipboard, text entry, sequence capture and shutdown passed");
+    puts("C host: version negotiation, thread isolation, saves, file output, directory expansion, archive export, readback, movie, PCM, particles, models, window requests and state, system requests, clipboard, text entry, sequence capture and shutdown passed");
     return 0;
 }

@@ -285,6 +285,27 @@ export_file = (words(0) + "猫.txt".encode("cp932").ljust(256, b"\0")
     + words(0, 0, len(export_file)) + export_file
 )
 
+saves = b"".join([
+    native(238, 123), instruction(0x26, 0),
+    push_local(0), instruction(0x25, 9), instruction(0x25, 5), instruction(0x25, 96),
+    instruction(0x2B, 244, 16), instruction(0x26, 4),
+    push_local(0), instruction(0x25, 64), instruction(0x2B, 245, 8), instruction(0x26, 4),
+    push_local(0), instruction(0x25, 64), instruction(0x2B, 1031, 8), instruction(0x26, 8),
+    native(255, 64, 16, 20, 24, 28, 32), instruction(0x26, 12),
+    native(247, 64), instruction(0x26, 36),
+    with_handle(248, 36), instruction(0x26, 40),
+    push_local(36), instruction(0x25, 9), instruction(0x25, 48), instruction(0x25, 5),
+    instruction(0x2B, 254, 16), instruction(0x26, 44),
+    native(361), native(567, 192, 208),
+    native(990, 64), native(247, 64), instruction(0x26, 184),
+    with_handle(248, 184), instruction(0x26, 56),
+    native(10, 112), instruction(0x3B),
+])
+(root / "saves.kcs").write_bytes(kcs(saves, [
+    (64, b"slot.css"), (96, b"hello"), (112, b"%d[G4]/%d[G8]/%d[G12]/%d[G16]/%d[G40]/%s[G48]/%d[G56]"),
+    (192, b"saves.log"), (208, b"settings complete"),
+]))
+
 text_entry = b"".join([
     native(151, 64),
     native(65),
