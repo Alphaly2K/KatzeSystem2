@@ -143,6 +143,7 @@ ordinary_model = b"".join([
     native(932),
     native(931, 4, 0), native(909, 4), instruction(0x26, 32),
     native(931, 4, 0x80000060), native(909, 4), instruction(0x26, 36),
+    native(918, 4, 3),
     native(924, 4, 1, 5),
     instruction(0x3B),
 ])

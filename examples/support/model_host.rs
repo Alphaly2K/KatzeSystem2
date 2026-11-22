@@ -38,6 +38,7 @@ const FEATURE_MODE: u16 = 2048;
 const WAITING_MOTION: u16 = 4096;
 const INERTIA_GROUP: u16 = 8192;
 const FADE: u16 = 16384;
+const COLOR_FILTER: u16 = 32768;
 
 #[derive(Default)]
 struct Configuration {
@@ -510,6 +511,16 @@ impl ModelPlayer for Player {
             return Err(Error::new(0, "Model host rejected effect mode"));
         }
         Ok(())
+    }
+
+    fn set_color_filter(&mut self, mode: u32) -> Result<bool> {
+        self.sync_configuration()?;
+        if self.capabilities & COLOR_FILTER == 0 {
+            return Ok(false);
+        }
+        let applied = self.request_words(b'M', &[mode])?;
+        self.last_frame = None;
+        Ok(applied)
     }
 
     fn set_tone(&mut self, rgb: [u32; 3]) -> Result<bool> {

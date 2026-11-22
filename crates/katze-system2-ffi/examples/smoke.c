@@ -35,7 +35,8 @@ typedef struct Host {
     size_t model_body_defaults;
     size_t model_controls;
     size_t model_voice_updates, model_voice_nonzero, model_voice_stops, model_voice_tracks;
-    int model_authored_voice;
+    int model_authored_voice, model_host_filter;
+    uint32_t model_filter;
     size_t model_pending_checks, model_presented;
     uint32_t model_until;
     unsigned fullscreen_toggles, minimize_calls, close_confirmations, raised;
@@ -340,6 +341,8 @@ static void close_particle(uint64_t context, uint64_t token) {
 }
 
 static const uint8_t model_bgra[] = { 1, 2, 3, 255 };
+static const uint8_t model_filtered_bgra[] = { 7, 11, 13, 255 };
+static const uint8_t model_negative_bgra[] = { 254, 253, 252, 255 };
 
 static KatzeStatus open_model(uint64_t context, const KatzeModelInput *input, uint64_t *token) {
     assert(input->transition == 1);
@@ -502,6 +505,13 @@ static KatzeStatus actor_effect_active(uint64_t context, uint64_t token, uint32_
     return check == 0 ? KATZE_ABSENT : KATZE_OK;
 }
 
+static KatzeStatus set_actor_color_filter(uint64_t context, uint64_t token, uint32_t mode) {
+    Host *host = host_of(context);
+    assert(token == 17 && host->model_controls++ == 32 && mode == 3);
+    host->model_filter = mode;
+    return host->model_host_filter ? KATZE_OK : KATZE_ABSENT;
+}
+
 static KatzeStatus start_actor_lip_track(uint64_t context, uint64_t token, uint32_t kind,
                                          KatzeBytes data, uint32_t started_ms) {
     Host *host = host_of(context);
@@ -591,9 +601,11 @@ static KatzeStatus model_effect_active(uint64_t context, uint64_t token, uint32_
 
 static KatzeStatus model_frame(uint64_t context, uint64_t token, uint32_t time,
                                KatzeModelOutput *out) {
-    host_of(context);
+    Host *host = host_of(context);
     assert(token == 17 && time > 0);
-    *out = (KatzeModelOutput){ {1, 1}, {-1, -1}, { model_bgra, sizeof(model_bgra) } };
+    const uint8_t *pixels = host->model_filter && host->model_host_filter
+        ? model_filtered_bgra : model_bgra;
+    *out = (KatzeModelOutput){ {1, 1}, {-1, -1}, { pixels, sizeof(model_bgra) } };
     return KATZE_OK;
 }
 
@@ -648,7 +660,11 @@ static KatzeStatus render(uint64_t context, uint32_t purpose, const KatzeFrame *
             const KatzeTexture *texture = &frame->textures[0];
             assert(texture->width == 1 && texture->height == 1);
             assert(texture->bgra.len == sizeof(model_bgra));
-            assert(!memcmp(texture->bgra.data, model_bgra, sizeof(model_bgra)));
+            const uint8_t *expected = model_bgra;
+            if (host->model_filter) {
+                expected = host->model_host_filter ? model_filtered_bgra : model_negative_bgra;
+            }
+            assert(!memcmp(texture->bgra.data, expected, sizeof(model_bgra)));
             ++host->model_presented;
         }
         return KATZE_OK;
@@ -1131,7 +1147,9 @@ int main(int argc, char *argv[]) {
     must(api->destroy(model.session));
     assert(model.model_closed == 1 && model.opened == model.closed);
     for (int authored = 0; authored < 2; ++authored) {
-        Host actor = { .root = argv[2], .model_authored_voice = authored };
+        Host actor = {
+            .root = argv[2], .model_authored_voice = authored, .model_host_filter = authored,
+        };
         KatzeHost actor_services = services;
         actor_services.context = (uint64_t)(uintptr_t)&actor;
         KatzeModelHost actor_model = model_host;
@@ -1154,6 +1172,7 @@ int main(int argc, char *argv[]) {
         actor_model.refresh_effects = refresh_actor_effects;
         actor_model.start_fade = start_actor_fade;
         actor_model.effects_active = actor_effect_active;
+        actor_model.set_color_filter = set_actor_color_filter;
         KatzeCreateInfo actor_create = model_create;
         actor_create.host = &actor_services;
         actor_create.entry = (KatzeBytes)BYTES("model-ordinary");
@@ -1173,7 +1192,7 @@ int main(int argc, char *argv[]) {
         assert(actor.model_voice_tracks == (authored ? 2u : 0u));
         assert(actor.model_voice_updates == (authored ? 0u : 2u));
         assert(actor.model_voice_nonzero == (authored ? 0u : 1u));
-        assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 32 && actor.model_pending_checks == 2 && actor.model_presented > 0);
+        assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 33 && actor.model_pending_checks == 2 && actor.model_presented > 0);
         must(api->destroy(actor.session));
         assert(actor.model_closed == 1 && actor.opened == actor.closed);
     }

@@ -374,6 +374,10 @@ typedef struct KatzeModelHost {
     /* Request a fade for the next update. Zero applies without blending.
      * Honor the session fade setting and report active fades in effects_active. */
     KatzeStatus (*start_fade)(uint64_t context, uint64_t token, uint32_t duration_ms);
+    /* Filter model layers before compositing. Modes 1, 2 and 3 are grayscale,
+     * sepia and negative. Other values disable the filter. ABSENT requires
+     * unfiltered frames so the runtime can filter the composited frame. */
+    KatzeStatus (*set_color_filter)(uint64_t context, uint64_t token, uint32_t mode);
 } KatzeModelHost;
 
 /* toggle_fullscreen, minimize and confirm_close are required. Write the

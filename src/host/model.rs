@@ -230,6 +230,14 @@ pub trait ModelPlayer {
         Ok(())
     }
 
+    /// Apply a color filter to the model layers before compositing them.
+    /// Modes 1, 2 and 3 select grayscale, sepia and negative. Other values
+    /// disable the filter. Return `false` to supply unfiltered frames and let
+    /// the runtime apply the filter to the composited frame.
+    fn set_color_filter(&mut self, _mode: u32) -> Result<bool> {
+        Ok(false)
+    }
+
     /// Set the plane's RGB percentages before compositing model layers. A new
     /// player starts at `[100; 3]`. Return `false` to let the runtime apply the
     /// tone to the composited frame returned by [`Self::frame`]. A `false`

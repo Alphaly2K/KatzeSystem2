@@ -267,12 +267,17 @@ impl TaskObject for ModelPlane {
                 *output = (keys.len() + 1) as u32;
             }
             SET_FILTER => {
-                if self.player.is_some() {
-                    self.filter = match command.data[1] {
-                        1 => ImageFilter::Mono,
-                        2 => ImageFilter::Sepia,
-                        3 => ImageFilter::Negative,
-                        _ => ImageFilter::None,
+                if let Some(player) = &mut self.player {
+                    let mode = command.data[1];
+                    self.filter = if player.set_color_filter(mode)? {
+                        ImageFilter::None
+                    } else {
+                        match mode {
+                            1 => ImageFilter::Mono,
+                            2 => ImageFilter::Sepia,
+                            3 => ImageFilter::Negative,
+                            _ => ImageFilter::None,
+                        }
                     };
                 }
             }

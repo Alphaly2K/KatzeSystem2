@@ -81,6 +81,7 @@ pub struct ModelHostCallbacks {
     set_inertia_group: Option<unsafe extern "C" fn(u64, u64, Bytes, u32) -> Status>,
     refresh_effects: Option<unsafe extern "C" fn(u64) -> Status>,
     start_fade: Option<SetMode>,
+    set_color_filter: Option<SetMode>,
 }
 
 #[derive(Clone, Copy)]
@@ -471,6 +472,17 @@ impl ModelPlayer for Player {
             )?;
         }
         Ok(())
+    }
+
+    fn set_color_filter(&mut self, mode: u32) -> Result<bool> {
+        let callbacks = self.services.callbacks;
+        let Some(set_filter) = callbacks.set_color_filter else {
+            return Ok(false);
+        };
+        available(
+            unsafe { set_filter(callbacks.context, self.token, mode) },
+            "set model color filter",
+        )
     }
 
     fn set_tone(&mut self, rgb: [u32; 3]) -> Result<bool> {
