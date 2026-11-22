@@ -83,7 +83,7 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
     Host *host = host_of(context);
     if (request->kind == KATZE_OPEN_SAVE && name_is(request->name.bytes, "slot.css")) {
         assert(request->task_id == 3 && request->mode == 0);
-        assert(request->name.encoding == KATZE_NAME_CP932);
+        assert(request->name.encoding == KATZE_NAME_BYTES);
         if (!host->save_active) return KATZE_ABSENT;
         source->token = 0;
         source->len = host->save_len;
@@ -91,7 +91,7 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
         ++host->save_reads;
         return KATZE_OK;
     }
-    if (request->kind != KATZE_OPEN_RESOURCE || request->name.encoding != KATZE_NAME_CP932)
+    if (request->kind != KATZE_OPEN_RESOURCE || request->name.encoding != KATZE_NAME_BYTES)
         return KATZE_ABSENT;
     const char *name = NULL;
     if (name_is(request->name.bytes, "main.kcs")) {
@@ -100,7 +100,7 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
     } else if (name_is(request->name.bytes, "movie.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
         name = "movie.kcs";
-    } else if (name_is(request->name.bytes, "bindings.kcs")) {
+    } else if (name_is(request->name.bytes, "\xb2\xe2\xca\xd4.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
         name = "bindings.kcs";
     } else if (name_is(request->name.bytes, "sample.movie")) {
@@ -225,12 +225,12 @@ static KatzeStatus store(uint64_t context, const KatzeStoreRequest *request,
     assert(request->task_id == 3);
     switch (request->operation) {
     case KATZE_FILE_APPEND:
-        assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "probe.log"));
+        assert(request->name.encoding == KATZE_NAME_BYTES && name_is(request->name.bytes, "probe.log"));
         assert(name_is(request->data, "host write\r\n"));
         ++host->appended;
         break;
     case KATZE_FILE_CREATE:
-        assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "transfer.bin"));
+        assert(request->name.encoding == KATZE_NAME_BYTES && name_is(request->name.bytes, "transfer.bin"));
         assert(host->file_opens < 2);
         memset(host->file, 0, sizeof(host->file));
         metadata->file_token = host->file_opens++;
@@ -293,7 +293,7 @@ static KatzeStatus store_export(uint64_t context, const KatzeStoreRequest *reque
     Host *host = host_of(context);
     (void)metadata;
     assert(request->operation == KATZE_FILE_APPEND && request->task_id == 3);
-    assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "export.log"));
+    assert(request->name.encoding == KATZE_NAME_BYTES && name_is(request->name.bytes, "export.log"));
     assert(name_is(request->data, "1\r\n") && host->appended++ == 0);
     return KATZE_OK;
 }
@@ -337,7 +337,7 @@ static KatzeStatus store_saves(uint64_t context, const KatzeStoreRequest *reques
     default:
         assert(0 && "Unexpected save operation");
     }
-    assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "slot.css"));
+    assert(request->name.encoding == KATZE_NAME_BYTES && name_is(request->name.bytes, "slot.css"));
     return KATZE_OK;
 }
 
@@ -373,7 +373,7 @@ static KatzeStatus store_folders(uint64_t context, const KatzeStoreRequest *requ
         assert(request->file_token == 42 && host->file_closes++ == 0);
         break;
     case KATZE_FILE_APPEND:
-        assert(request->name.encoding == KATZE_NAME_CP932);
+        assert(request->name.encoding == KATZE_NAME_BYTES);
         assert(name_is(request->name.bytes, "result.log"));
         assert(name_is(request->data, "8/2/1\r\n"));
         assert(host->appended++ == 0);
@@ -399,7 +399,7 @@ static KatzeStatus store_text_entry(uint64_t context, const KatzeStoreRequest *r
     Host *host = host_of(context);
     (void)metadata;
     assert(request->operation == KATZE_FILE_APPEND && request->task_id == 3);
-    assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "input.log"));
+    assert(request->name.encoding == KATZE_NAME_BYTES && name_is(request->name.bytes, "input.log"));
     assert(host->appended < 2);
     assert(name_is(request->data, host->appended == 0 ? "1:\x82\xa0\r\n" : "2:\r\n"));
     ++host->appended;
@@ -445,7 +445,8 @@ static KatzeStatus store_bindings(uint64_t context, const KatzeStoreRequest *req
     (void)metadata;
     Host *host = host_of(context);
     assert(request->operation == KATZE_FILE_APPEND && request->task_id == 3);
-    assert(name_is(request->name.bytes, "bindings.log") && host->appended < 2);
+    assert(request->name.encoding == KATZE_NAME_BYTES &&
+           name_is(request->name.bytes, "\xb2\xe2\xca\xd4.log") && host->appended < 2);
     assert(name_is(request->data, host->appended == 0 ? "1\r\n" : "0\r\n"));
     ++host->appended;
     return KATZE_OK;
@@ -1008,7 +1009,7 @@ static KatzeStatus store_window_state(uint64_t context, const KatzeStoreRequest 
     assert(request->task_id == 3);
     switch (request->operation) {
     case KATZE_FILE_CREATE:
-        assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "bounds"));
+        assert(request->name.encoding == KATZE_NAME_BYTES && name_is(request->name.bytes, "bounds"));
         assert(host->file_opens == host->file_closes && host->file_opens < 2);
         metadata->file_token = host->file_opens++;
         return KATZE_OK;
@@ -1663,7 +1664,8 @@ int main(int argc, char *argv[]) {
         .store = store_bindings, .input = input_confirm, .configure_input = configure_input,
     };
     const KatzeCreateInfo binding_create = {
-        .struct_size = sizeof(binding_create), .host = &binding_host, .entry = BYTES("bindings"),
+        .struct_size = sizeof(binding_create), .host = &binding_host,
+        .entry = BYTES("\xb2\xe2\xca\xd4"), .script_encoding = BYTES("gbk"),
         .startup_xml = BYTES("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
                              "<document><SCREEN><width>64</width><height>48</height></SCREEN>"
                              "<INT><int00><name>kcs</name><ext>kcs</ext></int00></INT>"

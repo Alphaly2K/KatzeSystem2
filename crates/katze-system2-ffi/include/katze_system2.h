@@ -31,10 +31,12 @@ typedef struct KatzeBytes {
     size_t len;
 } KatzeBytes;
 
-enum { KATZE_NAME_CP932 = 1, KATZE_NAME_UTF16 = 2 };
+/* BYTES preserves the caller's path bytes. Private font names use CP932.
+ * UTF16 uses the host byte order. Neither form includes a terminator. */
+enum { KATZE_NAME_BYTES = 1, KATZE_NAME_UTF16 = 2 };
 typedef struct KatzeName {
     uint32_t encoding;
-    KatzeBytes bytes; /* No terminator. UTF-16 is native endian; len counts bytes. */
+    KatzeBytes bytes; /* len counts bytes in both forms. */
 } KatzeName;
 
 enum { KATZE_OPEN_RESOURCE = 1, KATZE_OPEN_SAVE = 2, KATZE_OPEN_FONT = 3 };
@@ -481,7 +483,7 @@ typedef struct KatzeCreateInfo {
     uint32_t reserved; /* Zero. */
     const KatzeHost *host;
     KatzeBytes startup_xml; /* UTF-8. Includes resource categories and logical size. */
-    KatzeBytes entry; /* CP932 script name before category resolution. */
+    KatzeBytes entry; /* Script name bytes before category resolution. */
     KatzeBytes game_defaults_xml;
     KatzeBytes user_settings_xml;
     KatzeBytes sound_definition_xml;

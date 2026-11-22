@@ -331,5 +331,5 @@ text_entry = b"".join([
 read_key = native(285, 0) + instruction(0x26, 0) + native(567, 64, 80)
 (root / "bindings.kcs").write_bytes(kcs(
     read_key + native(65) + read_key + instruction(0x3B),
-    [(64, b"bindings.log"), (80, b"%d[G0]")],
+    [(64, "测试.log".encode("gbk")), (80, b"%d[G0]")],
 ))
