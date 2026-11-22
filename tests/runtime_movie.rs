@@ -1031,3 +1031,68 @@ fn plane_movie_handles_play_transform_mix_and_release_independently() {
         assert_eq!(silence, [0.; 32]);
     }
 }
+
+#[test]
+fn waiting_movie_mix_interpolates_across_a_pending_chunk() -> Result<()> {
+    use katze_system2::{
+        audio::SoundState,
+        host::{
+            media::DecodeMode,
+            movie::{MovieAudio, MovieDecoded, MovieDecoder, MovieDecoderFactory, MovieMetadata},
+            storage::SharedSource,
+        },
+        movie::Player,
+    };
+
+    struct Clip(u32);
+    impl MovieDecoderFactory for Clip {
+        fn open(&self, _: SharedSource) -> Result<Box<dyn MovieDecoder>> {
+            Ok(Box::new(Clip(0)))
+        }
+    }
+    impl MovieDecoder for Clip {
+        fn metadata(&self) -> MovieMetadata {
+            MovieMetadata {
+                size: [2048, 2048],
+                frame_rate: 60.,
+                sample_rate: 60,
+                duration: 3. / 60.,
+            }
+        }
+        fn time(&self) -> f64 {
+            f64::from(self.0) / 60.
+        }
+        fn rewind(&mut self) -> Result<()> {
+            self.0 = 0;
+            Ok(())
+        }
+        fn advance(&mut self, _: f64) -> Result<MovieDecoded> {
+            let time = self.time();
+            let sample = self.0 as f32 * 0.5;
+            self.0 += 1;
+            Ok(MovieDecoded {
+                audio: Some(MovieAudio {
+                    time,
+                    samples: vec![sample; 2],
+                }),
+                video: None,
+                ended: self.0 == 3,
+            })
+        }
+    }
+
+    let mut player =
+        Player::with_decode_mode(Arc::new(vec![0]), Arc::new(Clip(0)), DecodeMode::Inline)?;
+    player.play(1)?;
+    let mut sound = SoundState::default();
+    sound.set_movie_output(Some(player.audio_output()));
+    let mut mixer = sound.connect_output()?;
+    let mut pcm = [0.; 12];
+    mixer.render_blocking(120, &mut pcm)?;
+    assert_eq!(
+        pcm,
+        [0., 0., 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1., 1., 1., 1.]
+    );
+    assert!(!player.is_playing()?);
+    Ok(())
+}

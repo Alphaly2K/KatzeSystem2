@@ -469,38 +469,44 @@ impl AudioOutput {
                 }) {
                     state.audio.pop_front();
                 }
+                // The decoder waits for the clock once it reaches this watermark.
+                let decoded_ahead =
+                    state.end.is_some() || state.decoded_until >= state.clock + self.0.lead;
                 if let Some(chunk) = state.audio.front() {
-                    if state.clock + 1e-9 >= chunk.time {
-                        let position = ((state.clock - chunk.time) * rate).max(0.);
-                        let index = position.floor() as usize;
-                        let fraction = (position - index as f64) as f32;
-                        let index = index.min(chunk.samples.len() / 2 - 1);
+                    if state.clock + 1e-9 < chunk.time {
+                        break;
+                    }
+                    let position = ((state.clock - chunk.time) * rate).max(0.);
+                    let index = position.floor() as usize;
+                    let fraction = (position - index as f64) as f32;
+                    let index = index.min(chunk.samples.len() / 2 - 1);
+                    let following = state.audio.get(1);
+                    let next = chunk.samples.get(index * 2 + 2..index * 2 + 4).or_else(|| {
+                        following
+                            .filter(|next| {
+                                (next.time - chunk.time - chunk.samples.len() as f64 / 2. / rate)
+                                    .abs()
+                                    < 1e-6
+                            })
+                            .map(|next| &next.samples[..2])
+                    });
+                    // Waiting output needs the adjacent sample at chunk boundaries.
+                    let pending = wait
+                        && fraction != 0.
+                        && next.is_none()
+                        && following.is_none()
+                        && !decoded_ahead;
+                    if !pending {
+                        let current = &chunk.samples[index * 2..index * 2 + 2];
                         for (side, output) in frame.iter_mut().enumerate() {
-                            let a = chunk.samples[index * 2 + side];
-                            let b = if let Some(&sample) = chunk.samples.get((index + 1) * 2 + side)
-                            {
-                                sample
-                            } else {
-                                state
-                                    .audio
-                                    .get(1)
-                                    .filter(|next| {
-                                        (next.time
-                                            - chunk.time
-                                            - chunk.samples.len() as f64 / 2. / rate)
-                                            .abs()
-                                            < 1e-6
-                                    })
-                                    .map_or(a, |next| next.samples[side])
-                            };
+                            let a = current[side];
+                            let b = next.unwrap_or(current)[side];
                             *output += (a + (b - a) * fraction) * state.gain;
                         }
+                        break;
                     }
-                    break;
                 }
-                // At the decode watermark, the decoder waits for playback to advance.
-                // With no queued samples this part of the movie is silent.
-                if state.end.is_some() || state.decoded_until >= state.clock + self.0.lead {
+                if decoded_ahead {
                     break;
                 }
                 if !wait {
