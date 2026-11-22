@@ -243,12 +243,16 @@ system = b"".join([
     native(445, 160),
     native(10, 176),
     native(1039, 192),
+    native(1, 160), native(1040, 208),
+    native(65),
+    native(1, 224), native(403, 80, 0),
     instruction(0x3B),
 ])
 (root / "system.kcs").write_bytes(kcs(system, [
     (64, b"%d[G0]-%d[G4]-%d[G12] %d[G16]:%d[G20]:%d[G24] (%d[G8])"),
     (128, b"--demo"), (144, b"sandbox"), (160, "猫".encode("cp932")),
     (176, "猫\\n".encode("cp932")), (192, "あ\\n".encode("utf-8")),
+    (208, "あ".encode("utf-8")), (224, b"before failure"),
 ]))
 
 folders = b"".join([

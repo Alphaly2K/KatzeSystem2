@@ -211,6 +211,15 @@ impl Session {
     }
 
     pub(super) fn step(&mut self, time: FrameTime) -> FfiResult<u32> {
+        let result = self.advance(time);
+        let messages = self.game.take_script_messages();
+        if let Some(system) = self.system {
+            system.dispatch_script_messages(messages);
+        }
+        result
+    }
+
+    fn advance(&mut self, time: FrameTime) -> FfiResult<u32> {
         if self.window_closed {
             return Ok(1);
         }

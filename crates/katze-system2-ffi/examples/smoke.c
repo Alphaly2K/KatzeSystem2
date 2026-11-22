@@ -43,7 +43,7 @@ typedef struct Host {
     uint32_t model_until, model_fade_until;
     unsigned fullscreen_toggles, minimize_calls, close_confirmations, raised;
     unsigned property_requests, menu_rebuilds, menu_items;
-    unsigned system_requests;
+    unsigned system_requests, script_messages;
     unsigned export_mode, export_stage, bundles_opened;
     uint8_t saved[512];
     size_t save_len, save_reads;
@@ -343,7 +343,7 @@ static KatzeStatus store_saves(uint64_t context, const KatzeStoreRequest *reques
 
 static void save_result(uint64_t context, uint32_t task, uint32_t encoding, KatzeBytes text) {
     Host *host = host_of(context);
-    assert(task == 3 && encoding == KATZE_CLIPBOARD_SCRIPT && host->system_requests++ == 0);
+    assert(task == 3 && encoding == KATZE_TEXT_SCRIPT && host->system_requests++ == 0);
     const char *expected = host->save_read_only ? "0/0/0/0/123/hello/123"
                                                : "1/1/1/2024/123/hello/0";
     assert(name_is(text, expected));
@@ -1104,16 +1104,36 @@ static void clipboard(uint64_t context, uint32_t task, uint32_t encoding, KatzeB
     switch (host->system_requests++) {
     case 3: {
         static const uint8_t raw[] = {0x94,0x4c,13,10};
-        assert(encoding == KATZE_CLIPBOARD_SCRIPT);
+        assert(encoding == KATZE_TEXT_SCRIPT);
         assert(text.len == sizeof(raw) && !memcmp(text.data, raw, sizeof(raw)));
         break;
     }
     case 4: {
         static const uint16_t wide[] = {0x3042,13,10};
-        assert(encoding == KATZE_CLIPBOARD_UTF16);
+        assert(encoding == KATZE_TEXT_UTF16);
         assert(text.len == sizeof(wide) && !memcmp(text.data, wide, sizeof(wide)));
         break;
     }
+    default:
+        abort();
+    }
+}
+
+static void script_message(uint64_t context, uint32_t encoding, KatzeBytes text) {
+    Host *host = host_of(context);
+    switch (host->script_messages++) {
+    case 0:
+        assert(encoding == KATZE_TEXT_SCRIPT && name_is(text, "\x94\x4c"));
+        break;
+    case 1: {
+        static const uint16_t wide[] = {0x3042, '\n'};
+        assert(encoding == KATZE_TEXT_UTF16);
+        assert(text.len == sizeof(wide) && !memcmp(text.data, wide, sizeof(wide)));
+        break;
+    }
+    case 2:
+        assert(encoding == KATZE_TEXT_SCRIPT && name_is(text, "before failure"));
+        break;
     default:
         abort();
     }
@@ -1586,16 +1606,16 @@ int main(int argc, char *argv[]) {
     const KatzeSystemHost system_host = {
         .struct_size = sizeof(system_host), .context = system_services.context,
         .local_date_time = local_date_time, .open = open_system, .message_box = system_message,
-        .clipboard = clipboard,
+        .clipboard = clipboard, .script_message = script_message,
     };
     system_create.system = &system_host;
     must(api->create(&system_create, &system.session));
     time = (KatzeFrameTime){1, 1, 17};
     must(api->step(system.session, &time, &flags));
-    assert(!flags && system.system_requests == 5);
+    assert(!flags && system.system_requests == 5 && system.script_messages == 2);
     time = (KatzeFrameTime){2, 1, 34};
-    must(api->step(system.session, &time, &flags));
-    assert(!flags && system.system_requests == 5);
+    assert(api->step(system.session, &time, &flags) == KATZE_E_RUNTIME);
+    assert(system.system_requests == 5 && system.script_messages == 3);
     must(api->destroy(system.session));
     assert(system.opened == system.closed);
     for (unsigned mode = 0; mode < 3; ++mode) {

@@ -422,7 +422,7 @@ typedef struct KatzeLocalDateTime {
     uint16_t year, month, weekday, day, hour, minute, second;
 } KatzeLocalDateTime;
 
-enum { KATZE_CLIPBOARD_SCRIPT = 1, KATZE_CLIPBOARD_UTF16 = 2 };
+enum { KATZE_TEXT_SCRIPT = 1, KATZE_TEXT_UTF16 = 2 };
 
 /* All callbacks are optional. local_date_time returns nonzero when available.
  * weekday is Sunday (0) through Saturday (6). Open fields retain the script's
@@ -443,6 +443,9 @@ typedef struct KatzeSystemHost {
      * terminator. SCRIPT uses the script encoding. UTF16 uses native endian
      * and a byte length. */
     void (*clipboard)(uint64_t context, uint32_t task_id, uint32_t encoding, KatzeBytes text);
+    /* Drained after each step, including on failure. Each encoding preserves
+     * its own emission order. Text is valid during the callback. */
+    void (*script_message)(uint64_t context, uint32_t encoding, KatzeBytes text);
 } KatzeSystemHost;
 
 typedef struct KatzeUtf16 {

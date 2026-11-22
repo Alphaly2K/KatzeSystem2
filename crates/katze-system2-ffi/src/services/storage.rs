@@ -11,7 +11,6 @@ use katze_system2::{
 };
 use std::{
     io::{self, Write},
-    mem::size_of_val,
     sync::Arc,
 };
 
@@ -34,10 +33,7 @@ impl Name {
         let name = name.split(|&unit| unit == 0).next().unwrap_or_default();
         Self {
             encoding: 2,
-            bytes: Bytes {
-                data: name.as_ptr().cast(),
-                len: size_of_val(name),
-            },
+            bytes: Bytes::of_utf16(name),
         }
     }
 }

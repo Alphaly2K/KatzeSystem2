@@ -1,7 +1,10 @@
 use super::{Bytes, Failure, FfiResult, Status, read_info, services::callback_status};
 use katze_system2::{
     Error, Result,
-    host::platform::{ClipboardRequest, ClipboardText, LocalDateTime, SystemServices},
+    host::{
+        diagnostics::ScriptMessages,
+        platform::{ClipboardRequest, ClipboardText, LocalDateTime, SystemServices},
+    },
 };
 
 #[repr(C)]
@@ -20,6 +23,9 @@ type LocalTime = unsafe extern "C" fn(u64, *mut DateTime) -> u32;
 type Open = unsafe extern "C" fn(u64, u32, Bytes, Bytes, Bytes) -> Status;
 type MessageBox = unsafe extern "C" fn(u64, u32, *const u16, usize) -> Status;
 type Clipboard = unsafe extern "C" fn(u64, u32, u32, Bytes);
+type ScriptMessage = unsafe extern "C" fn(u64, u32, Bytes);
+const TEXT_SCRIPT: u32 = 1;
+const TEXT_UTF16: u32 = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -31,6 +37,7 @@ pub struct SystemHostCallbacks {
     open: Option<Open>,
     message_box: Option<MessageBox>,
     clipboard: Option<Clipboard>,
+    script_message: Option<ScriptMessage>,
 }
 
 impl SystemHostCallbacks {
@@ -48,16 +55,22 @@ impl SystemHostCallbacks {
         };
         for request in requests {
             let (encoding, text) = match &request.text {
-                ClipboardText::Bytes(bytes) => (1, Bytes::of(bytes)),
-                ClipboardText::Utf16(units) => (
-                    2,
-                    Bytes {
-                        data: units.as_ptr().cast(),
-                        len: std::mem::size_of_val(units.as_slice()),
-                    },
-                ),
+                ClipboardText::Bytes(bytes) => (TEXT_SCRIPT, Bytes::of(bytes)),
+                ClipboardText::Utf16(units) => (TEXT_UTF16, Bytes::of_utf16(units)),
             };
             unsafe { callback(self.context, request.task_id, encoding, text) };
+        }
+    }
+
+    pub(super) fn dispatch_script_messages(self, messages: ScriptMessages) {
+        let Some(callback) = self.script_message else {
+            return;
+        };
+        for bytes in messages.bytes {
+            unsafe { callback(self.context, TEXT_SCRIPT, Bytes::of(&bytes)) };
+        }
+        for units in messages.utf16 {
+            unsafe { callback(self.context, TEXT_UTF16, Bytes::of_utf16(&units)) };
         }
     }
 }

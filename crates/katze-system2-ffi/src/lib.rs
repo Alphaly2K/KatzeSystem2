@@ -109,6 +109,13 @@ impl Bytes {
         }
     }
 
+    fn of_utf16(units: &[u16]) -> Self {
+        Self {
+            data: units.as_ptr().cast(),
+            len: std::mem::size_of_val(units),
+        }
+    }
+
     unsafe fn copy(self) -> FfiResult<Vec<u8>> {
         Ok(unsafe { view(self.data, self.len)? }.to_vec())
     }
