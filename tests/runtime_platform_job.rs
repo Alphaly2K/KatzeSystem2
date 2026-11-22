@@ -192,3 +192,21 @@ fn platform_job_fallbacks_distinguish_missing_service_and_unwritten_result() -> 
     }
     Ok(())
 }
+
+#[test]
+fn share_without_network_completes_with_cancellation() -> Result<()> {
+    let mut runtime = runtime(&[
+        (1022, &[3]),
+        (1020, &[3, 0]),
+        (1023, &[3, 6]),
+        (1021, &[3, 0]),
+        (1022, &[3]),
+        (1022, &[3]),
+    ])?;
+    assert_eq!(runtime.create(0, kind::SOCIAL_POST, b"", b"")?, 3);
+    let caller = runtime.create(0, kind::ORDINARY, b"caller", b"")?;
+    runtime.update(0, 1)?;
+    let vm = runtime.object(caller).unwrap().interpreter().unwrap();
+    assert_eq!(vm.stack_bytes(), words(&[8, 2, 2]));
+    Ok(())
+}

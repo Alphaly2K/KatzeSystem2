@@ -6,6 +6,8 @@ use crate::{Error, Result, read};
 
 const NOT_STARTED: u32 = (-2i32) as u32;
 const NO_PLUGIN: u32 = (-3i32) as u32;
+const SHARE_NOT_STARTED: u32 = 8;
+const SHARE_CANCELLED: u32 = 2;
 
 pub(super) struct PlatformJobObject {
     base: BaseObject,
@@ -23,7 +25,11 @@ impl PlatformJobObject {
             id,
             kind,
             started: false,
-            result: NOT_STARTED,
+            result: if kind == kind::SOCIAL_POST {
+                SHARE_NOT_STARTED
+            } else {
+                NOT_STARTED
+            },
             job: None,
         }
     }
@@ -124,6 +130,10 @@ impl TaskObject for PlatformJobObject {
                     self.poll();
                     *output = self.result;
                 }
+                (kind::SOCIAL_POST, 583..=585 | 588) => {}
+                // 没有发帖服务时，沿用原任务取消确认后的终态。
+                (kind::SOCIAL_POST, 586) => self.result = SHARE_CANCELLED,
+                (kind::SOCIAL_POST, 587) => *output = self.result,
                 _ => {
                     return self
                         .base

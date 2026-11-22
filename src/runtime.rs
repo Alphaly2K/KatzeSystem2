@@ -109,6 +109,7 @@ pub mod kind {
     pub const PLATFORM_PLUGIN: u32 = 59;
     pub const IMAGE_IMPORT: u32 = 60;
     pub const EFFEKSEER: u32 = 61;
+    pub const SOCIAL_POST: u32 = 62;
     pub const STRING_PLANE_UTF8: u32 = 63;
     pub const CAMERA_2D: u32 = 65;
     /// 粒子任务（`kcTaskParticle`）。
@@ -184,7 +185,10 @@ impl<L: ProgramLoader> ObjectFactory for KcsFactory<L> {
         if kind == kind::QUIZ_DEBUG {
             return Ok(Box::new(debug_window::QuizDebugObject::default()));
         }
-        if matches!(kind, kind::PLATFORM_PLUGIN | kind::IMAGE_IMPORT) {
+        if matches!(
+            kind,
+            kind::PLATFORM_PLUGIN | kind::IMAGE_IMPORT | kind::SOCIAL_POST
+        ) {
             return Ok(Box::new(platform_job::PlatformJobObject::new(id, kind)));
         }
         if kind == kind::EFFEKSEER {
