@@ -307,6 +307,7 @@ impl SoundState {
                 sound.clock = super::channel::ChannelClock::default();
             } else {
                 sound.unload();
+                sound.allocation_flags[0] = 0;
                 self.output_replace(index as usize);
             }
         }

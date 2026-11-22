@@ -1279,8 +1279,8 @@ fn vorbis_channels_keep_both_sources_during_replacement_and_release_the_linked_p
 }
 
 #[test]
-fn replacing_a_track_mid_fade_retires_the_superseded_alternate() -> Result<()> {
-    for detached in [false, true] {
+fn replacing_or_releasing_crossfades_keeps_the_new_track_on_its_channel() -> Result<()> {
+    for (detached, release) in [(false, false), (false, true), (true, false), (true, true)] {
         let (mut runtime, _) = setup_with_groups(None, DecodeMode::Inline);
         let set_volume = |runtime: &mut Runtime<SoundFactory<Reject>>, channel| {
             runtime.dispatch_command(
@@ -1322,11 +1322,18 @@ fn replacing_a_track_mid_fade_retires_the_superseded_alternate() -> Result<()> {
         render(&mut runtime, &mut mixer)?;
         assert!(audio(&runtime).channel(37)?.is_playing());
 
+        let channel = if release {
+            set_volume(&mut runtime, 5)?;
+            runtime.dispatch_command(0, command(182, 5))?;
+            37
+        } else {
+            5
+        };
         assert_eq!(
-            load(&mut runtime, &mut record(5, 0, 0, b"audio/tone.ogg"))?,
+            load(&mut runtime, &mut record(channel, 0, 0, b"audio/tone.ogg"))?,
             1
         );
-        runtime.dispatch_command(0, command(183, 5))?;
+        runtime.dispatch_command(0, command(183, channel))?;
         let (mut reference, _) = setup_with_groups(None, DecodeMode::Inline);
         load(&mut reference, &mut record(5, 0, 0, b"audio/tone.ogg"))?;
         set_volume(&mut reference, 5)?;
@@ -1336,8 +1343,8 @@ fn replacing_a_track_mid_fade_retires_the_superseded_alternate() -> Result<()> {
             let expected = render(&mut reference, &mut None)?;
             assert!(expected.iter().any(|&sample| sample != 0.0));
             assert_eq!(render(&mut runtime, &mut mixer)?, expected);
-            assert!(audio(&runtime).channel(37)?.pcm().is_none());
-            assert!(audio(&runtime).channel(5)?.is_playing());
+            assert!(audio(&runtime).channel(channel ^ 32)?.pcm().is_none());
+            assert!(audio(&runtime).channel(channel)?.is_playing());
         }
     }
     Ok(())
