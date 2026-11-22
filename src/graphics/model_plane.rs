@@ -39,6 +39,28 @@ pub(crate) const START_ACTION: u32 = 560;
 pub(crate) const ADVANCE_ACTION: u32 = 561;
 pub(crate) const ACTION_ACTIVE: u32 = 562;
 
+impl Drawables {
+    pub(crate) fn update_model_rectangle(
+        &mut self,
+        id: u32,
+        [x, y]: [f32; 2],
+        [width, height]: [f32; 2],
+    ) -> bool {
+        self.update(id, |drawable| {
+            if drawable.bounds() != [[x, y, 0.], [x + width, y + height, 0.]]
+                || drawable.image_texture.is_none()
+            {
+                let shape = Drawable::image_rectangle([x, y, 0.], [width, height]);
+                drawable.triangles = shape.triangles;
+                drawable.bounds = shape.bounds;
+                drawable.image_texture = shape.image_texture;
+                drawable.canvas_source = None;
+                drawable.canvas_triangles = None;
+            }
+        })
+    }
+}
+
 pub(super) struct ModelPlane {
     plane: PlaneObject,
     player: Option<Box<dyn ModelPlayer>>,
@@ -62,29 +84,19 @@ impl ModelPlane {
         let drawables = host
             .drawables()
             .ok_or_else(|| Error::new(0, "宿主未提供模型绘图对象服务"))?;
-        let Some(drawable) = drawables.entries.get_mut(&self.plane.id()) else {
-            return Ok(());
-        };
+        let id = self.plane.id();
         if let Some(mut frame) = frame {
-            if self.filter != ImageFilter::None {
-                self.filter
-                    .apply_bgra(std::sync::Arc::make_mut(&mut frame.pixels).pixels_mut());
+            let origin = frame.origin.map(|coordinate| coordinate as f32);
+            let size = frame.pixels.size().map(|axis| axis as f32);
+            if drawables.update_model_rectangle(id, origin, size) {
+                if self.filter != ImageFilter::None {
+                    self.filter
+                        .apply_bgra(std::sync::Arc::make_mut(&mut frame.pixels).pixels_mut());
+                }
+                drawables.set_image(id, Some(frame.pixels));
             }
-            let [x, y] = frame.origin.map(|coordinate| coordinate as f32);
-            let [width, height] = frame.pixels.size().map(|axis| axis as f32);
-            if drawable.bounds() != [[x, y, 0.], [x + width, y + height, 0.]]
-                || drawable.image_texture.is_none()
-            {
-                let shape = Drawable::image_rectangle([x, y, 0.], [width, height]);
-                drawable.triangles = shape.triangles;
-                drawable.bounds = shape.bounds;
-                drawable.image_texture = shape.image_texture;
-                drawable.canvas_source = None;
-                drawable.canvas_triangles = None;
-            }
-            drawable.set_image(Some(frame.pixels));
         } else {
-            drawable.set_image(None);
+            drawables.set_image(id, None);
         }
         Ok(())
     }

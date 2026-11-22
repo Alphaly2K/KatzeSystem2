@@ -2,7 +2,7 @@ use katze_system2::{
     Error, Result,
     expression::State,
     fes::Program,
-    graphics::{Projection, RenderTarget, Transform},
+    graphics::{Drawable, Projection, RenderTarget, Transform},
     host::{
         graphics::{GraphicsBackend, Surface, TextureFilter, software::SoftwareBackend},
         model::{ModelFrame, ModelPlayer, ModelSelection, ModelServices, ModelSetting},
@@ -288,6 +288,84 @@ wait 100
             assert!(events.borrow().is_empty());
         }
     }
+}
+
+#[test]
+fn resizing_a_model_frame_preserves_the_order_of_overlapping_planes() -> Result<()> {
+    struct ResizingModel;
+
+    impl ModelServices for ResizingModel {
+        fn open(&mut self, _: &[u8]) -> Result<Option<Box<dyn ModelPlayer>>> {
+            Ok(Some(Box::new(Self)))
+        }
+    }
+
+    impl ModelPlayer for ResizingModel {
+        fn frame(&mut self, time: u32) -> Result<Option<ModelFrame>> {
+            let (size, origin) = if time == 20 {
+                (8, [-4; 2])
+            } else {
+                (4, [-2; 2])
+            };
+            let pixels = [0, 0, 255, 255].repeat((size * size) as usize);
+            Ok(Some(ModelFrame {
+                pixels: Arc::new(Surface::from_bgra([size; 2], pixels)?),
+                origin,
+            }))
+        }
+    }
+
+    let mut runtime = Runtime::new(
+        0,
+        kind::ROOT,
+        Box::new(BaseObject::new()),
+        State::new(0),
+        NoTasks,
+    );
+    runtime.set_model_services(ResizingModel);
+    runtime.drawing_mut().target = Some(RenderTarget::new([32; 2])?);
+    runtime.drawing_mut().enabled = true;
+    let mut scene = Scene::new(
+        Program::from_text(
+            b"#DEFINE
+M2PLANE actor
+#OBJECT PRI DISP POS
+actor 5 1 16,16
+#START
+actor load model
+wait 100
+",
+        )?,
+        runtime.host().handle_allocator(),
+    )?;
+
+    for tick in 1..=2 {
+        let time = tick * 20;
+        runtime.host_mut().system_time_ms = time;
+        assert!(runtime.update_fes_scene(0, &mut scene, tick)?);
+        if tick == 1 {
+            let overlay = u32::MAX;
+            let drawables = runtime.drawables_mut();
+            drawables.insert(
+                overlay,
+                Drawable::rectangle([16., 16., 0.], [1.; 2], 0xff00_ff00),
+            )?;
+            drawables.set_base_point(overlay, [0., 0., 5.]);
+            drawables.set_display(overlay, 1);
+        }
+        let mut output = RenderTarget::new([32; 2])?;
+        runtime.render_frame(
+            &mut output,
+            &Projection::default(),
+            *Transform::default().matrix(),
+            TextureFilter::Point,
+        )?;
+        let outer_pixel = if tick == 1 { 0xffff_0000 } else { 0 };
+        assert_eq!(output.pixel(13, 16), Some(outer_pixel));
+        assert_eq!(output.pixel(15, 16), Some(0xffff_0000));
+        assert_eq!(output.pixel(16, 16), Some(0xff00_ff00), "time {time}");
+    }
+    Ok(())
 }
 
 #[test]

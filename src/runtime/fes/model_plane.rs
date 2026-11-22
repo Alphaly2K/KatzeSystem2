@@ -160,11 +160,7 @@ impl<F: ObjectFactory> Store<'_, F> {
             std::sync::Arc::make_mut(&mut frame.pixels).adjust_rgb_percent(tone);
         }
         let size = frame.pixels.size().map(|axis| axis as f32);
-        if drawables
-            .get(handle)
-            .is_none_or(|d| d.bounds()[1][..2] != size)
-        {
-            drawables.remove(handle);
+        if !drawables.update_model_rectangle(handle, [0.; 2], size) {
             drawables.insert(handle, Drawable::image_rectangle([0.; 3], size))?;
         }
         drawables.set_image(handle, Some(frame.pixels));
