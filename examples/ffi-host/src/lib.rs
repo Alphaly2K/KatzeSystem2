@@ -2,6 +2,8 @@
 #[path = "../../support/mod.rs"]
 mod support;
 
+#[cfg(feature = "device-audio")]
+mod audio;
 mod input;
 mod storage;
 use input::Device;

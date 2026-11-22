@@ -415,6 +415,7 @@ dependencies = [
  "katze-system2",
  "katze-system2-ffi",
  "roxmltree",
+ "sdl2",
 ]
 
 [[package]]

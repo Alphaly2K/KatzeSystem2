@@ -26,6 +26,12 @@ void katze_game_focus(const KatzeCreateInfo *, uint32_t focused);
  * remaining open sources, normally zero. */
 size_t katze_game_unmount(const KatzeCreateInfo *);
 
+/* Optional exports with device-audio. Stop and join output before destroying
+ * the session. The callbacks use the mix function of the matching API table. */
+void *katze_game_audio_start(KatzeSession, KatzeStatus (*mix)(KatzeSession, uint32_t,
+                                                           float *, size_t));
+void katze_game_audio_stop(void *output);
+
 #ifdef __cplusplus
 }
 #endif

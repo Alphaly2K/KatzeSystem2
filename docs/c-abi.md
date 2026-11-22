@@ -85,3 +85,5 @@ cc -std=c11 -Wall -Wextra -Werror -pthread -I "$binding/include" \
 在 Windows 上，用 MinGW 的 `gcc` 编译同一份 `smoke.c`，保留 `-pthread`，传入 `katze_system2_ffi.dll` 和合成资源目录。
 
 构建 `cargo build --locked --release -p katze-system2-example-host --features builtin-mpeg` 可得到带文件路由、系统回退字体、软件绘制、输入和隔离存档的示例动态库。这个宿主构建也提供 `katze_system2_get_api`，声明见 `examples/ffi-host/katze_game_host.h`。
+
+需要由示例宿主播放 PCM 时，构建时也启用 `device-audio`。把函数表中的 `mix_stereo` 传给 `katze_game_audio_start`，并在销毁会话前调用 `katze_game_audio_stop`。同一个会话在设备播放期间由设备消费 PCM。
