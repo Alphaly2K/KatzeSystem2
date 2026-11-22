@@ -132,7 +132,10 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
         host::{
             graphics::Surface,
             media::DecodeMode,
-            movie::{MovieDecoded, MovieDecoder, MovieDecoderFactory, MovieFrame, MovieMetadata},
+            movie::{
+                MovieAudio, MovieDecoded, MovieDecoder, MovieDecoderFactory, MovieFrame,
+                MovieMetadata,
+            },
             storage::SharedSource,
         },
         movie::Player,
@@ -143,6 +146,7 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
     struct Factory {
         fail: AtomicBool,
         fail_at: f64,
+        sample_rate: u32,
     }
     impl MovieDecoderFactory for Factory {
         fn open(&self, _: SharedSource) -> Result<Box<dyn MovieDecoder>> {
@@ -151,12 +155,14 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
                     .fail
                     .swap(false, Ordering::Relaxed)
                     .then_some(self.fail_at),
+                sample_rate: self.sample_rate,
                 time: 0.,
             }))
         }
     }
     struct Clip {
         fail_at: Option<f64>,
+        sample_rate: u32,
         time: f64,
     }
     impl MovieDecoder for Clip {
@@ -164,7 +170,7 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
             MovieMetadata {
                 size: [1, 1],
                 frame_rate: 60.,
-                sample_rate: 0,
+                sample_rate: self.sample_rate,
                 duration: 1. / 60.,
             }
         }
@@ -181,12 +187,16 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
             }
             let timestamp = self.time;
             self.time += seconds;
+            let sample_frames = (seconds * f64::from(self.sample_rate)).round() as usize;
             Ok(MovieDecoded {
                 video: Some(MovieFrame {
                     time: timestamp,
                     surface: Surface::from_bgra([1, 1], vec![0x53, 0x24, 0x14, 0xff])?,
                 }),
-                audio: None,
+                audio: (self.sample_rate != 0).then(|| MovieAudio {
+                    time: timestamp,
+                    samples: vec![0.25; 2 * sample_frames],
+                }),
                 ended: self.fail_at.is_none(),
             })
         }
@@ -199,6 +209,7 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
                 Arc::new(Factory {
                     fail: AtomicBool::new(true),
                     fail_at: 0.,
+                    sample_rate: 0,
                 }),
                 mode,
             )?;
@@ -231,30 +242,51 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
     call(&mut code, 65, &[], false);
     call(&mut code, 268, &[], true);
     instruction(&mut code, 0x3b, &[]);
-    let mut runtime = setup(code, 4096, b"clip_%u[G128].mpg\0");
-    runtime.set_media_decode_mode(DecodeMode::Inline);
-    runtime.set_movie_decoder_factory(Factory {
-        fail: AtomicBool::new(true),
-        fail_at: 0.15,
-    });
     let frame = |tick| FrameTime {
         tick,
         increment: 1,
         system_time_ms: tick * 100,
     };
-
-    runtime.advance(frame(0))?;
-    assert!(runtime.has_exclusive_movie());
-    let error = runtime.advance(frame(1)).unwrap_err();
-    assert_eq!(error.offset, 7);
-    assert_eq!(error.message, "synthetic decode failure");
-    assert!(runtime.has_exclusive_movie());
-    runtime.advance(frame(1))?;
-    assert_eq!(word(&runtime, 4), 0);
-    assert_eq!(word(&runtime, 8), 1);
-    runtime.advance(frame(2))?;
-    assert!(!runtime.has_exclusive_movie());
-    assert!(runtime.drawing().enabled);
+    let mix = |runtime: &mut MovieRuntime, pcm: &mut [f32]| {
+        runtime
+            .object_mut(1)
+            .unwrap()
+            .audio_state_mut()
+            .unwrap()
+            .mix_stereo(1200, pcm)
+    };
+    for sample_rate in [0, 1200] {
+        let mut runtime = setup(code.clone(), 4096, b"clip_%u[G128].mpg\0");
+        runtime.set_media_decode_mode(DecodeMode::Inline);
+        runtime.set_movie_decoder_factory(Factory {
+            fail: AtomicBool::new(true),
+            fail_at: 0.15,
+            sample_rate,
+        });
+        runtime.advance(frame(0))?;
+        assert!(runtime.has_exclusive_movie());
+        if sample_rate != 0 {
+            // With an audio clock the mixer encounters the error before the next update.
+            let error = mix(&mut runtime, &mut [0.; 400]).unwrap_err();
+            assert_eq!(error.offset, 7);
+        }
+        let error = runtime.advance(frame(1)).unwrap_err();
+        assert_eq!(error.offset, 7);
+        assert_eq!(error.message, "synthetic decode failure");
+        assert!(runtime.has_exclusive_movie());
+        runtime.advance(frame(1))?;
+        assert_eq!(word(&runtime, 4), 0);
+        assert_eq!(word(&runtime, 8), 1);
+        if sample_rate != 0 {
+            let mut pcm = [0.; 64];
+            mix(&mut runtime, &mut pcm)?;
+            assert_eq!(pcm[..40], [0.25; 40]);
+            assert_eq!(pcm[40..], [0.; 24]);
+        }
+        runtime.advance(frame(2))?;
+        assert!(!runtime.has_exclusive_movie());
+        assert!(runtime.drawing().enabled);
+    }
     Ok(())
 }
 
