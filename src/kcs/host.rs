@@ -120,6 +120,12 @@ pub struct HostState {
 }
 
 impl HostState {
+    pub(crate) fn integer_map(&self, handle: u32) -> Result<&BTreeMap<Vec<u8>, u32>> {
+        self.integer_maps
+            .get(&handle)
+            .ok_or_else(|| Error::new(0, "无效的 KCS 整数字典句柄"))
+    }
+
     /// 借用存活数据库的词条和标记；870 释放后句柄失效。
     pub fn database(&self, handle: u32) -> Result<&super::Database> {
         self.databases

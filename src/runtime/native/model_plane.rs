@@ -3,7 +3,7 @@ use crate::{
     Error, Result,
     graphics::model_plane::{
         ACTION_ACTIVE, ADVANCE_ACTION, ATTRIBUTE, BUSY, CLEAR_ACTIONS, GET_DIFFERENCES, LOAD,
-        SET_DIFFERENCES, START_ACTION,
+        SCALE_DIFFERENCE_SPEED, SCALE_DIFFERENCE_VALUE, SET_DIFFERENCES, START_ACTION,
     },
     host::model::MAX_CURRENT_DIFFERENCES_BYTES,
     kcs::{Interpreter, NativeReturn, format_string},
@@ -75,6 +75,7 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                 }
                 Ok(NativeReturn::Continue)
             }
+            911..=916 => self.model_difference_scale(index, target, arguments, vm),
             917 if arguments.len() == 12 => {
                 let mut keys = format_string(vm, read::u32_at(arguments, 4)?, 0)?;
                 let mode = read::u32_at(arguments, 8)?;
@@ -137,5 +138,51 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
             }
             _ => Err(Error::new(vm.pc, "KCS native 参数字节数不匹配")),
         }
+    }
+
+    fn model_difference_scale(
+        &mut self,
+        index: u32,
+        target: u32,
+        arguments: &[u8],
+        vm: &Interpreter,
+    ) -> Result<NativeReturn> {
+        let code = if index < 914 {
+            SCALE_DIFFERENCE_SPEED
+        } else {
+            SCALE_DIFFERENCE_VALUE
+        };
+        let apply = |host: &mut Self, parameter: Option<&mut [u8]>, multiplier: u32| {
+            host.command_target_with_buffers(
+                target,
+                code,
+                [0; 3],
+                &mut CommandBuffers {
+                    data0: parameter,
+                    data1: Some(&mut multiplier.to_le_bytes()),
+                    ..Default::default()
+                },
+            )
+        };
+        match (index, arguments.len()) {
+            (911 | 914, 8) => {
+                apply(self, None, read::u32_at(arguments, 4)?)?;
+            }
+            (912 | 915, 12) => {
+                let mut name = format_string(vm, read::u32_at(arguments, 4)?, 0)?;
+                apply(self, Some(&mut name), read::u32_at(arguments, 8)?)?;
+            }
+            (913 | 916, 8) => {
+                let handle = read::u32_at(arguments, 4)?;
+                if handle != 0 {
+                    let entries = self.host.integer_map(handle)?.clone();
+                    for (mut name, multiplier) in entries {
+                        apply(self, Some(&mut name), multiplier)?;
+                    }
+                }
+            }
+            _ => return Err(Error::new(vm.pc, "KCS native 参数字节数不匹配")),
+        }
+        Ok(NativeReturn::Continue)
     }
 }

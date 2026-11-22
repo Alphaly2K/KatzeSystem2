@@ -1,8 +1,12 @@
 use super::{Drawable, Drawables, PlaneObject};
 use crate::{
     Error, Result,
-    host::model::{MAX_CURRENT_DIFFERENCES_BYTES, ModelFrame, ModelPlayer, ModelSelection},
+    host::model::{
+        MAX_CURRENT_DIFFERENCES_BYTES, ModelDifferenceScale, ModelFrame, ModelPlayer,
+        ModelSelection,
+    },
     kcs::{Host, Interpreter},
+    read,
     runtime::TaskObject,
     task::{Command, CommandBuffers, CommandOutcome, Control, TaskClock},
 };
@@ -10,6 +14,8 @@ use crate::{
 pub(crate) const LOAD: u32 = 533;
 pub(crate) const BUSY: u32 = 537;
 pub(crate) const ATTRIBUTE: u32 = 538;
+pub(crate) const SCALE_DIFFERENCE_SPEED: u32 = 539;
+pub(crate) const SCALE_DIFFERENCE_VALUE: u32 = 541;
 pub(crate) const SET_DIFFERENCES: u32 = 542;
 pub(crate) const GET_DIFFERENCES: u32 = 543;
 pub(crate) const CLEAR_ACTIONS: u32 = 559;
@@ -174,6 +180,25 @@ impl TaskObject for ModelPlane {
                 };
                 for (word, value) in bytes.chunks_exact_mut(4).zip(values) {
                     word.copy_from_slice(&value.to_le_bytes());
+                }
+            }
+            SCALE_DIFFERENCE_SPEED | SCALE_DIFFERENCE_VALUE => {
+                if let Some(player) = &mut self.player {
+                    let parameter = buffers.data0.as_deref().map(crate::resource::terminated);
+                    let multiplier = buffers
+                        .data1
+                        .as_deref()
+                        .ok_or_else(|| Error::new(0, "缺少模型差分倍率"))?;
+                    let scale = if command.code == SCALE_DIFFERENCE_SPEED {
+                        ModelDifferenceScale::Speed
+                    } else {
+                        ModelDifferenceScale::Value
+                    };
+                    player.set_difference_scale(
+                        scale,
+                        parameter,
+                        f32::from_bits(read::u32_at(multiplier, 0)?),
+                    )?;
                 }
             }
             SET_DIFFERENCES => {

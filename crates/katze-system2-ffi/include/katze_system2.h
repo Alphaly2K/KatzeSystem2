@@ -284,6 +284,11 @@ enum {
     KATZE_MODEL_INERTIA_ENABLED = 9,
 };
 
+enum {
+    KATZE_MODEL_DIFFERENCE_SPEED = 0,
+    KATZE_MODEL_DIFFERENCE_VALUE = 1,
+};
+
 /* open, frame and close are required. Each successful open transfers a token
  * (zero is allowed). The PSZ reader may be copied and used on the session
  * thread during model callbacks until close returns. Other input bytes are
@@ -331,6 +336,10 @@ typedef struct KatzeModelHost {
      * NUL. Keep the output bytes valid until the next model callback. */
     KatzeStatus (*set_differences)(uint64_t context, uint64_t token, KatzeBytes keys, uint32_t mode);
     KatzeStatus (*current_differences)(uint64_t context, uint64_t token, KatzeBytes *out);
+    /* A NULL parameter.data applies the multiplier to all difference parameters.
+     * Named parameters use the script encoding. ABSENT skips the update. */
+    KatzeStatus (*set_difference_scale)(uint64_t context, uint64_t token, uint32_t scale,
+                                       KatzeBytes parameter, float multiplier);
 } KatzeModelHost;
 
 /* toggle_fullscreen, minimize and confirm_close are required. Write the

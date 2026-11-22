@@ -85,7 +85,25 @@ pub const MAX_BODY_OPTIONS_BYTES: usize = 0x2ff;
 /// Maximum byte length of a current difference key list, excluding the trailing NUL.
 pub const MAX_CURRENT_DIFFERENCES_BYTES: usize = 0x7ff;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum ModelDifferenceScale {
+    Speed = 0,
+    Value = 1,
+}
+
 pub trait ModelPlayer {
+    /// Change the speed or value multiplier for a named difference parameter.
+    /// `None` applies the multiplier to all parameters in the current model.
+    fn set_difference_scale(
+        &mut self,
+        _scale: ModelDifferenceScale,
+        _parameter: Option<&[u8]>,
+        _multiplier: f32,
+    ) -> Result<()> {
+        Ok(())
+    }
+
     /// Apply difference keys in the script encoding. The mode is the script's DWORD.
     fn set_differences(&mut self, _keys: &[u8], _mode: u32) -> Result<()> {
         Ok(())

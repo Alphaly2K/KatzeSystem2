@@ -399,6 +399,28 @@ static KatzeStatus current_model_differences(uint64_t context, uint64_t token, K
     return KATZE_OK;
 }
 
+static KatzeStatus set_model_difference_scale(uint64_t context, uint64_t token, uint32_t scale,
+                                               KatzeBytes parameter, float multiplier) {
+    static const struct {
+        const char *parameter;
+        float multiplier;
+    } expected[] = {
+        {NULL, 2.0f}, {"eye", -0.0f}, {"eye", 1.25f}, {"mouth", 0.75f},
+        {NULL, -2.0f}, {"mouth", 0.5f}, {"eye", 1.25f}, {"mouth", 0.75f},
+    };
+    size_t call = host_of(context)->model_controls++;
+    assert(token == 17 && call >= 8 && call < 16);
+    size_t which = call - 8;
+    assert(scale == (which < 4 ? KATZE_MODEL_DIFFERENCE_SPEED : KATZE_MODEL_DIFFERENCE_VALUE));
+    if (expected[which].parameter) {
+        assert(name_is(parameter, expected[which].parameter));
+    } else {
+        assert(!parameter.data && !parameter.len);
+    }
+    assert(!memcmp(&multiplier, &expected[which].multiplier, sizeof(multiplier)));
+    return KATZE_OK;
+}
+
 static KatzeStatus set_model_options(uint64_t context, uint64_t token, KatzeBytes options, uint32_t transition) {
     Host *host = host_of(context);
     assert(transition == (host->model_controls == 4 ? 1u : 0u));
@@ -1025,6 +1047,7 @@ int main(int argc, char *argv[]) {
     actor_model.attribute = model_attribute;
     actor_model.set_differences = set_model_differences;
     actor_model.current_differences = current_model_differences;
+    actor_model.set_difference_scale = set_model_difference_scale;
     KatzeCreateInfo actor_create = model_create;
     actor_create.host = &actor_services;
     actor_create.entry = (KatzeBytes)BYTES("model-ordinary");
@@ -1036,7 +1059,7 @@ int main(int argc, char *argv[]) {
         must(api->step(actor.session, &time, &flags));
         must(api->present(actor.session));
     }
-    assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 8 && actor.model_presented > 0);
+    assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 16 && actor.model_presented > 0);
     must(api->destroy(actor.session));
     assert(actor.model_closed == 1 && actor.opened == actor.closed);
     Host window = { .root = argv[2] };

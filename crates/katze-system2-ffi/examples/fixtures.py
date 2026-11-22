@@ -18,9 +18,13 @@ def native(index, *args):
     return b"".join(instruction(0x25, arg) for arg in args) + instruction(0x2B, index, 4 * len(args))
 
 
+def push_local(address):
+    return b"\x25\x13" + words(address)
+
+
 def with_handle(index, handle_address, *args):
     return (b"".join(instruction(0x25, arg) for arg in args)
-            + b"\x25\x13" + words(handle_address)
+            + push_local(handle_address)
             + instruction(0x2B, index, 4 * (len(args) + 1)))
 
 
@@ -111,9 +115,19 @@ ordinary_model = b"".join([
     native(1028, 4), instruction(0x26, 8), native(1047, 4), native(1048, 4),
     native(910, 4, 7, 16, 20, 24),
     native(917, 4, 128, 0x80000001), native(926, 4, 144), native(917, 4, 144, 0),
+    native(515), instruction(0x26, 28),
+    push_local(28), instruction(0x25, 168), instruction(0x25, float_bits(0.75)),
+    instruction(0x2B, 517, 12),
+    push_local(28), instruction(0x25, 160), instruction(0x25, float_bits(1.25)),
+    instruction(0x2B, 517, 12),
+    native(911, 4, float_bits(2.0)), native(912, 4, 160, float_bits(-0.0)),
+    instruction(0x25, 4) + push_local(28) + instruction(0x2B, 913, 8),
+    native(914, 4, float_bits(-2.0)), native(915, 4, 168, float_bits(0.5)),
+    instruction(0x25, 4) + push_local(28) + instruction(0x2B, 916, 8),
+    push_local(28), instruction(0x2B, 516, 4),
     instruction(0x3B),
 ])
-(root / "model-ordinary.kcs").write_bytes(kcs(ordinary_model, [(64, b"actor"), (80, b"model,1,0,5"), (96, b"greet"), (112, b"model,1,0,6,,9"), (128, b"5,9"), (144, b"stale")]))
+(root / "model-ordinary.kcs").write_bytes(kcs(ordinary_model, [(64, b"actor"), (80, b"model,1,0,5"), (96, b"greet"), (112, b"model,1,0,6,,9"), (128, b"5,9"), (144, b"stale"), (160, b"eye"), (168, b"mouth")]))
 
 (root / "actor.fes").write_bytes(br"""#DEFINE
 M2PLANE actor

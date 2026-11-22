@@ -4,8 +4,8 @@ use katze_system2::{
     host::{
         graphics::Surface,
         model::{
-            MAX_BODY_OPTIONS_BYTES, MAX_CURRENT_DIFFERENCES_BYTES, ModelFrame, ModelPlayer,
-            ModelSelection, ModelServices, ModelSetting,
+            MAX_BODY_OPTIONS_BYTES, MAX_CURRENT_DIFFERENCES_BYTES, ModelDifferenceScale,
+            ModelFrame, ModelPlayer, ModelSelection, ModelServices, ModelSetting,
         },
         resources::ResourceServices,
         storage::SharedSource,
@@ -71,6 +71,7 @@ pub struct ModelHostCallbacks {
     attribute: Option<unsafe extern "C" fn(u64, u64, u32, *mut i32) -> Status>,
     set_differences: Option<SetOptions>,
     current_differences: Option<unsafe extern "C" fn(u64, u64, *mut Bytes) -> Status>,
+    set_difference_scale: Option<unsafe extern "C" fn(u64, u64, u32, Bytes, f32) -> Status>,
 }
 
 #[derive(Clone, Copy)]
@@ -197,6 +198,28 @@ struct Player {
 }
 
 impl ModelPlayer for Player {
+    fn set_difference_scale(
+        &mut self,
+        scale: ModelDifferenceScale,
+        parameter: Option<&[u8]>,
+        multiplier: f32,
+    ) -> Result<()> {
+        let callbacks = self.services.callbacks;
+        if let Some(callback) = callbacks.set_difference_scale {
+            let status = unsafe {
+                callback(
+                    callbacks.context,
+                    self.token,
+                    scale as u32,
+                    parameter.map(Bytes::of).unwrap_or_default(),
+                    multiplier,
+                )
+            };
+            available(status, "scale differences")?;
+        }
+        Ok(())
+    }
+
     fn set_differences(&mut self, keys: &[u8], mode: u32) -> Result<()> {
         let callbacks = self.services.callbacks;
         if let Some(callback) = callbacks.set_differences {
