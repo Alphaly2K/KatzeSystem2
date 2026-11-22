@@ -100,6 +100,11 @@ pub enum LipSyncTrack {
 }
 
 pub trait ModelPlayer {
+    /// Select a named waiting motion in the script encoding. `None` stops it.
+    fn set_waiting_motion(&mut self, _name: Option<&[u8]>) -> Result<()> {
+        Ok(())
+    }
+
     /// Set a model's blink or lip mode. The player combines the model value
     /// with the current session setting before applying it.
     fn set_feature_mode(&mut self, _feature: ModelSetting, _mode: u32) -> Result<()> {

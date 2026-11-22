@@ -462,6 +462,15 @@ static KatzeStatus set_actor_feature_mode(uint64_t context, uint64_t token, uint
     return KATZE_OK;
 }
 
+static KatzeStatus set_actor_waiting_motion(uint64_t context, uint64_t token, KatzeBytes name) {
+    size_t call = host_of(context)->model_controls++;
+    assert(token == 17 && call >= 21 && call <= 23);
+    if (call == 21) assert(name_is(name, "breathing"));
+    if (call == 22) assert(name.data && !name.len);
+    if (call == 23) assert(!name.data && !name.len);
+    return KATZE_OK;
+}
+
 static KatzeStatus start_actor_lip_track(uint64_t context, uint64_t token, uint32_t kind,
                                          KatzeBytes data, uint32_t started_ms) {
     Host *host = host_of(context);
@@ -1109,6 +1118,7 @@ int main(int argc, char *argv[]) {
         actor_model.update_lip_sync = update_actor_lip_sync;
         actor_model.start_lip_track = start_actor_lip_track;
         actor_model.set_feature_mode = set_actor_feature_mode;
+        actor_model.set_waiting_motion = set_actor_waiting_motion;
         KatzeCreateInfo actor_create = model_create;
         actor_create.host = &actor_services;
         actor_create.entry = (KatzeBytes)BYTES("model-ordinary");
@@ -1128,7 +1138,7 @@ int main(int argc, char *argv[]) {
         assert(actor.model_voice_tracks == (authored ? 2u : 0u));
         assert(actor.model_voice_updates == (authored ? 0u : 2u));
         assert(actor.model_voice_nonzero == (authored ? 0u : 1u));
-        assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 21 && actor.model_presented > 0);
+        assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 24 && actor.model_presented > 0);
         must(api->destroy(actor.session));
         assert(actor.model_closed == 1 && actor.opened == actor.closed);
     }

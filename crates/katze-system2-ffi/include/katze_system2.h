@@ -361,6 +361,8 @@ typedef struct KatzeModelHost {
      * with the session setting for this feature. */
     KatzeStatus (*set_feature_mode)(uint64_t context, uint64_t token, uint32_t feature,
                                     uint32_t mode);
+    /* A NULL name.data stops the waiting motion. Names use the script encoding. */
+    KatzeStatus (*set_waiting_motion)(uint64_t context, uint64_t token, KatzeBytes name);
 } KatzeModelHost;
 
 /* toggle_fullscreen, minimize and confirm_close are required. Write the

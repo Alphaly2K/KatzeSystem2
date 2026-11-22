@@ -4,7 +4,8 @@ use crate::{
     graphics::model_plane::{
         ACTION_ACTIVE, ADVANCE_ACTION, ATTRIBUTE, BIND_VOICE, BUSY, CLEAR_ACTIONS, CLEAR_EFFECTS,
         GET_DIFFERENCES, LOAD, SCALE_DIFFERENCE_SPEED, SCALE_DIFFERENCE_VALUE, SET_BLINK_MODE,
-        SET_DIFFERENCES, SET_EFFECTS_MODE, SET_LIP_MODE, SET_TONE, START_ACTION,
+        SET_DIFFERENCES, SET_EFFECTS_MODE, SET_LIP_MODE, SET_TONE, SET_WAITING_MOTION,
+        START_ACTION, STOP_WAITING_MOTION,
     },
     host::model::MAX_CURRENT_DIFFERENCES_BYTES,
     kcs::{Host, Interpreter, NativeReturn, format_string},
@@ -154,6 +155,23 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                     SET_LIP_MODE
                 };
                 self.command_target(target, code, [read::u32_at(arguments, 4)?, 0, 0])?;
+                Ok(NativeReturn::Continue)
+            }
+            929 if arguments.len() == 8 => {
+                let mut name = format_string(vm, read::u32_at(arguments, 4)?, 0)?;
+                self.command_target_with_buffers(
+                    target,
+                    SET_WAITING_MOTION,
+                    [0; 3],
+                    &mut CommandBuffers {
+                        data1: Some(&mut name),
+                        ..Default::default()
+                    },
+                )?;
+                Ok(NativeReturn::Continue)
+            }
+            930 if arguments.len() == 4 => {
+                self.command_target(target, STOP_WAITING_MOTION, [0; 3])?;
                 Ok(NativeReturn::Continue)
             }
             1027 if arguments.len() == 8 => {

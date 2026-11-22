@@ -77,6 +77,7 @@ pub struct ModelHostCallbacks {
     update_lip_sync: Option<unsafe extern "C" fn(u64, u64, u32, *const u32, usize) -> Status>,
     start_lip_track: Option<unsafe extern "C" fn(u64, u64, u32, Bytes, u32) -> Status>,
     set_feature_mode: Option<unsafe extern "C" fn(u64, u64, u32, u32) -> Status>,
+    set_waiting_motion: Option<unsafe extern "C" fn(u64, u64, Bytes) -> Status>,
 }
 
 #[derive(Clone, Copy)]
@@ -203,6 +204,16 @@ struct Player {
 }
 
 impl ModelPlayer for Player {
+    fn set_waiting_motion(&mut self, name: Option<&[u8]>) -> Result<()> {
+        let callbacks = self.services.callbacks;
+        if let Some(callback) = callbacks.set_waiting_motion {
+            let name = name.map(Bytes::of).unwrap_or_default();
+            let status = unsafe { callback(callbacks.context, self.token, name) };
+            available(status, "set waiting motion")?;
+        }
+        Ok(())
+    }
+
     fn set_feature_mode(&mut self, feature: ModelSetting, mode: u32) -> Result<()> {
         let callbacks = self.services.callbacks;
         if let Some(callback) = callbacks.set_feature_mode {

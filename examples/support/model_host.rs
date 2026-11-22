@@ -35,6 +35,7 @@ const DIFFERENCE_CONTROL: u16 = 256;
 const LIP_SYNC: u16 = 512;
 const LIP_TRACK: u16 = 1024;
 const FEATURE_MODE: u16 = 2048;
+const WAITING_MOTION: u16 = 4096;
 
 #[derive(Default)]
 struct Configuration {
@@ -273,6 +274,20 @@ impl Player {
 }
 
 impl ModelPlayer for Player {
+    fn set_waiting_motion(&mut self, name: Option<&[u8]>) -> Result<()> {
+        self.sync_configuration()?;
+        if self.capabilities & WAITING_MOTION != 0 {
+            self.write_words(b'W', &[u32::from(name.is_some())])?;
+            if let Some(name) = name {
+                write_field(&mut self.input, name).map_err(host_error)?;
+            }
+            if !self.accepted()? {
+                return Err(Error::new(0, "Model host rejected waiting motion"));
+            }
+        }
+        Ok(())
+    }
+
     fn set_feature_mode(&mut self, feature: ModelSetting, mode: u32) -> Result<()> {
         self.sync_configuration()?;
         if self.capabilities & FEATURE_MODE != 0

@@ -27,6 +27,8 @@ pub(crate) const SET_TONE: u32 = 545;
 pub(crate) const BIND_VOICE: u32 = 549;
 pub(crate) const SET_BLINK_MODE: u32 = 550;
 pub(crate) const SET_LIP_MODE: u32 = 551;
+pub(crate) const SET_WAITING_MOTION: u32 = 552;
+pub(crate) const STOP_WAITING_MOTION: u32 = 553;
 
 pub(crate) const CLEAR_ACTIONS: u32 = 559;
 pub(crate) const START_ACTION: u32 = 560;
@@ -282,6 +284,22 @@ impl TaskObject for ModelPlane {
                         ModelSetting::LipSync
                     };
                     player.set_feature_mode(feature, command.data[0])?;
+                }
+            }
+            SET_WAITING_MOTION | STOP_WAITING_MOTION => {
+                if let Some(player) = &mut self.player {
+                    let name = if command.code == SET_WAITING_MOTION {
+                        Some(
+                            buffers
+                                .data1
+                                .as_deref()
+                                .map(crate::resource::terminated)
+                                .ok_or_else(|| Error::new(0, "缺少模型待机动作名称"))?,
+                        )
+                    } else {
+                        None
+                    };
+                    player.set_waiting_motion(name)?;
                 }
             }
             START_ACTION => {
