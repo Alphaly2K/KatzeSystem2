@@ -1,3 +1,4 @@
+use super::particle_arc_spark::ArcSpark;
 use super::particle_arrow::Arrow;
 use super::particle_assault::Assault;
 use super::particle_burst::Burst;
@@ -93,6 +94,7 @@ enum Effect {
     SceneSparkle(SceneSparkle),
     Spark(Box<Spark>),
     LegacySpark(LegacySpark),
+    ArcSpark(ArcSpark),
     Arrow(Arrow),
     Assault(Assault),
     Erase(Erase),
@@ -210,6 +212,7 @@ impl Effect {
                     matches!(kind, particle_plugin::Kind::ExtendedSpark),
                 ))
             }
+            particle_plugin::Kind::ArcSpark => Self::ArcSpark(ArcSpark::new(host, image, random)),
             particle_plugin::Kind::Arrow => {
                 Self::Arrow(Arrow::new(host, image, random, module_state))
             }
@@ -400,6 +403,7 @@ impl ParticleRunner {
                     }
                     Some(Effect::Spark(effect)) => effect.write_mesh(host),
                     Some(Effect::LegacySpark(effect)) => effect.write_mesh(host),
+                    Some(Effect::ArcSpark(effect)) => effect.write_mesh(host),
                     Some(Effect::Arrow(effect)) => effect.write_mesh(host),
                     Some(Effect::Assault(effect)) => effect.write_mesh(host),
                     Some(Effect::Erase(effect)) => effect.write_mesh(host),
@@ -689,6 +693,10 @@ impl ParticleRunner {
                                 f32::from_bits(host.parameters[0]),
                                 services.random().unwrap_or(&mut host.random),
                             );
+                            effect.write_mesh(host);
+                        }
+                        Effect::ArcSpark(effect) => {
+                            effect.update(delta, services.random().unwrap_or(&mut host.random));
                             effect.write_mesh(host);
                         }
                         Effect::Arrow(effect) => {

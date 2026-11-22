@@ -2324,6 +2324,52 @@ fn radial_ice_variants_use_distinct_opacity_after_admitting_trails() -> Result<(
 }
 
 #[test]
+fn arc_spark_fades_and_respawns_through_the_particle_task() -> Result<()> {
+    let mut runtime = runtime_with_count(plugin(b"a_spark.ppi"), 4)?;
+    runtime.update(1, 1)?;
+    let mut parameters = [0; 128];
+    let values = [
+        0f32, 200., 200., 500., 220., 3., 90., 2., 2., 2., 50., 5., 30., 1., 30., 0.,
+    ];
+    for (slot, value) in parameters.chunks_exact_mut(4).zip(values) {
+        slot.copy_from_slice(&value.to_le_bytes());
+    }
+    runtime.dispatch_command_with_buffers(
+        2,
+        command(325),
+        &mut CommandBuffers {
+            data1: Some(&mut parameters),
+            ..Default::default()
+        },
+    )?;
+    runtime.dispatch_command(2, command(321))?;
+    let first = |runtime: &Runtime<GraphicsFactory<KcsFactory<Programs>>>| {
+        runtime
+            .drawables()
+            .get(1)
+            .unwrap()
+            .particle_mesh()
+            .unwrap()
+            .projected_quad(0, &Projection::default())
+            .unwrap()[0]
+    };
+    let initial = first(&runtime);
+    assert_eq!(initial.color >> 24, 0);
+    let alpha = [0, 127, 255, 255, 255, 255, 255, 127, 0, 0, 0, 127];
+    for (index, expected) in alpha.into_iter().enumerate() {
+        runtime.update(index as u32 + 2, 1)?;
+        assert_eq!(first(&runtime).color >> 24, expected, "update {index}");
+    }
+    assert_ne!(first(&runtime).position, initial.position);
+    runtime.dispatch_command(2, command(322))?;
+    let random = runtime.host_mut().random.clone();
+    runtime.update(14, 1)?;
+    assert_random(&mut runtime, &random);
+    assert_eq!(runtime.drawables().get(1).unwrap().display(), 0);
+    Ok(())
+}
+
+#[test]
 fn fall_spark_reuses_its_trail_during_zero_delta_updates() -> Result<()> {
     let mut runtime = runtime_with_count(plugin(b"fall_spark.ppi"), 3)?;
     runtime.update(1, 1)?;

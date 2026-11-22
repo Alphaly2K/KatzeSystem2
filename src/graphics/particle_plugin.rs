@@ -83,6 +83,7 @@ pub(super) enum Kind {
     SceneSuzu,
     Spark,
     LegacySpark,
+    ArcSpark,
     ExtendedSpark,
     Arrow,
     Thunder,
@@ -236,6 +237,8 @@ pub(super) fn identify(bytes: &[u8]) -> Option<Kind> {
         Kind::SceneSuzu
     } else if name.eq_ignore_ascii_case(b"spark.ppi") {
         Kind::Spark
+    } else if name.eq_ignore_ascii_case(b"a_spark.ppi") {
+        Kind::ArcSpark
     } else if name.eq_ignore_ascii_case(b"spark_ex.ppi") {
         Kind::ExtendedSpark
     } else if name.eq_ignore_ascii_case(b"s_arrow.ppi") {
