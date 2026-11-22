@@ -130,7 +130,13 @@ impl Player {
     /// 已在播放时返回 false；零和 u32::MAX 均循环播放，其他值为完整播放次数。
     /// 返回前准备少量输出。
     pub fn play(&mut self, count: u32) -> Result<bool> {
-        if self.is_playing()? {
+        if self
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .playing
+        {
             return Ok(false);
         }
         self.stop()?;
@@ -212,6 +218,11 @@ impl Player {
                 .join()
                 .map_err(|_| Error::new(0, "电影解码线程异常结束"))?;
         }
+        self.shared
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .error = None;
         Ok(playing)
     }
 

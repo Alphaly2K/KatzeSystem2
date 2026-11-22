@@ -126,6 +126,91 @@ fn word(runtime: &MovieRuntime, address: u32) -> u32 {
 }
 
 #[test]
+fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
+    use katze_system2::{
+        Error,
+        host::{
+            graphics::Surface,
+            media::DecodeMode,
+            movie::{MovieDecoded, MovieDecoder, MovieDecoderFactory, MovieFrame, MovieMetadata},
+            storage::SharedSource,
+        },
+        movie::Player,
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct Factory(AtomicBool);
+    impl MovieDecoderFactory for Factory {
+        fn open(&self, _: SharedSource) -> Result<Box<dyn MovieDecoder>> {
+            Ok(Box::new(Clip {
+                fail: self.0.swap(false, Ordering::Relaxed),
+                time: 0.,
+            }))
+        }
+    }
+    struct Clip {
+        fail: bool,
+        time: f64,
+    }
+    impl MovieDecoder for Clip {
+        fn metadata(&self) -> MovieMetadata {
+            MovieMetadata {
+                size: [1, 1],
+                frame_rate: 60.,
+                sample_rate: 0,
+                duration: 1. / 60.,
+            }
+        }
+        fn time(&self) -> f64 {
+            self.time
+        }
+        fn rewind(&mut self) -> Result<()> {
+            self.time = 0.;
+            Ok(())
+        }
+        fn advance(&mut self, seconds: f64) -> Result<MovieDecoded> {
+            if self.fail {
+                return Err(Error::new(7, "synthetic decode failure"));
+            }
+            self.time += seconds;
+            Ok(MovieDecoded {
+                video: Some(MovieFrame {
+                    time: 0.,
+                    surface: Surface::from_bgra([1, 1], vec![0x53, 0x24, 0x14, 0xff])?,
+                }),
+                audio: None,
+                ended: true,
+            })
+        }
+    }
+
+    for mode in [DecodeMode::Inline, DecodeMode::Threaded] {
+        for stop_before_retry in [false, true] {
+            let mut player = Player::with_decode_mode(
+                Arc::new(vec![0]),
+                Arc::new(Factory(AtomicBool::new(true))),
+                mode,
+            )?;
+            assert_eq!(player.play(1).unwrap_err().offset, 7);
+            assert_eq!(player.take_video().err().unwrap().offset, 7);
+            if stop_before_retry {
+                assert!(!player.stop()?);
+                assert!(!player.is_playing()?);
+                assert!(player.take_video()?.is_none());
+            }
+            assert!(player.play(1)?);
+            assert_eq!(
+                player.take_video()?.unwrap().surface.pixel(0, 0),
+                Some(0xff14_2453)
+            );
+            player.advance(1. / 60.)?;
+            assert!(!player.is_playing()?);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn host_movie_decoder_plays_audio_and_silent_tail_after_restart() -> Result<()> {
     use katze_system2::host::{
         graphics::Surface,
