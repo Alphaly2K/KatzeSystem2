@@ -20,7 +20,7 @@ enum Event {
     ActionActive,
     AdvanceAction,
     ClearActions,
-    Options(Vec<u8>),
+    Options(Vec<u8>, bool),
     BodyOptions(Vec<u8>),
     EffectsMode(u32),
     Tone([u32; 3]),
@@ -114,10 +114,10 @@ impl ModelPlayer for Player {
         Ok(())
     }
 
-    fn set_options(&mut self, options: &[u8]) -> Result<bool> {
+    fn set_selection_options(&mut self, options: &[u8], transition: bool) -> Result<bool> {
         self.events
             .borrow_mut()
-            .push(Event::Options(options.to_vec()));
+            .push(Event::Options(options.to_vec(), transition));
         Ok(self.apply_options)
     }
 
@@ -339,7 +339,7 @@ wait 100
         }
         let mut expected = vec![
             Event::Open(b"model,1,0,5".to_vec()),
-            Event::Options(b"6,,9".to_vec()),
+            Event::Options(b"6,,9".to_vec(), true),
         ];
         if !apply_options {
             expected.extend([Event::Open(b"MODEL,1,0,6,,9".to_vec()), Event::Drop]);

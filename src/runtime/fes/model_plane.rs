@@ -94,7 +94,7 @@ impl<F: ObjectFactory> Store<'_, F> {
                 self.resources.model_players.get_mut(&handle),
             ) {
                 (Some(current), Some(next), Some(player)) if current.same_source(&next) => {
-                    player.set_options(next.options)?
+                    player.set_selection_options(next.options, true)?
                 }
                 _ => false,
             };

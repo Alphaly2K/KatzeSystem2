@@ -194,7 +194,8 @@ pub trait ModelPlayer {
         Ok(false)
     }
 
-    /// Apply a selection change with an explicit transition policy.
+    /// Apply a selection change with an explicit transition policy. FES
+    /// selections enable transitions; ordinary KCS loads use the script flag.
     fn set_selection_options(&mut self, options: &[u8], _transition: bool) -> Result<bool> {
         self.set_options(options)
     }
