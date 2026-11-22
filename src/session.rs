@@ -10,6 +10,7 @@ use crate::{
             ScriptPosition,
         },
         graphics::{DrawList, FrameCanvas, GraphicsBackend, SequenceCapture},
+        input::DeviceBinding,
         movie::MovieDecoderFactory,
         platform::PlatformJobServices,
     },
@@ -125,6 +126,12 @@ impl GameRuntime {
     /// Supply text or cancel with `None`. Returns false for a stale request.
     pub fn complete_text_entry(&mut self, request: &Arc<str>, text: Option<&str>) -> Result<bool> {
         self.0.complete_text_entry(request, text)
+    }
+
+    /// Update the key bindings used when saving configuration. The attached
+    /// device's current bindings override this table if it supplies them.
+    pub fn set_input_bindings(&mut self, bindings: [DeviceBinding; 80]) {
+        self.0.set_input_bindings(bindings);
     }
 
     pub fn uses_image_cursor(&self) -> bool {

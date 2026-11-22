@@ -17,7 +17,7 @@ use graphics::Render;
 use model::ModelHostCallbacks;
 use movie::MovieHostCallbacks;
 use particle::ParticleHostCallbacks;
-use services::{Close, ConfigureInput, Host, Input, Open, ReadAt, Store};
+use services::{Close, ConfigureInput, Host, Input, KeyBinding, Open, ReadAt, Store};
 use session::Create;
 use std::{cell::RefCell, fmt::Display, mem::size_of, panic, ptr, slice};
 use system::SystemHostCallbacks;
@@ -236,6 +236,7 @@ pub struct Api {
     text_entry: unsafe extern "C" fn(Handle, *mut u64, *mut u8, usize, *mut usize) -> Status,
     complete_text_entry: unsafe extern "C" fn(Handle, u64, *const Bytes, *mut u32) -> Status,
     window_preferences: unsafe extern "C" fn(Handle, *mut window::Preferences) -> Status,
+    set_input_bindings: unsafe extern "C" fn(Handle, *const KeyBinding, usize) -> Status,
 }
 
 static API: Api = Api {
@@ -252,6 +253,7 @@ static API: Api = Api {
     text_entry,
     complete_text_entry,
     window_preferences,
+    set_input_bindings,
 };
 
 /// Query the table for the requested ABI version and table size.
@@ -409,6 +411,26 @@ unsafe extern "C" fn set_window_state(handle: Handle, state: *const window::Stat
         };
         worker::call(handle, move |session| {
             session.set_window_state(content, mode, fullscreen);
+            Ok(())
+        })
+    })
+}
+
+unsafe extern "C" fn set_input_bindings(
+    handle: Handle,
+    bindings: *const KeyBinding,
+    count: usize,
+) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        if count != 80 {
+            return Err(Failure::invalid("Expected 80 logical key bindings"));
+        }
+        let bindings = bindings.cast::<[KeyBinding; 80]>();
+        check_span(bindings, 1)?;
+        let bindings = unsafe { bindings.read() }.map(Into::into);
+        worker::call(handle, move |session| {
+            session.set_input_bindings(bindings);
             Ok(())
         })
     })

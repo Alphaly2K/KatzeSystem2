@@ -10,6 +10,7 @@ use katze_system2::{
     host::{
         font::Fonts,
         graphics::{Rect, Surface},
+        input::DeviceBinding,
         resources::ArchiveConfig,
         storage::{FolderPaths, ScriptSettings},
     },
@@ -190,6 +191,10 @@ pub(super) struct Session {
 }
 
 impl Session {
+    pub(super) fn set_input_bindings(&mut self, bindings: [DeviceBinding; 80]) {
+        self.game.set_input_bindings(bindings);
+    }
+
     pub(super) fn window_preferences(&self) -> FfiResult<window::Preferences> {
         self.game
             .window_preferences()

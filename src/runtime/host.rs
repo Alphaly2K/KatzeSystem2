@@ -5,6 +5,7 @@ use crate::{
         effect::EffectServices,
         font::FontServices,
         graphics::GraphicsBackend,
+        input::{DeviceBinding, DeviceKeys},
         movie::MovieDecoderFactory,
         platform::{AchievementServices, PlatformJobServices, SystemServices},
         resources::{ArchiveConfig, CachedResources, ResourceServices},
@@ -37,6 +38,10 @@ impl<F: ObjectFactory> Runtime<F> {
     /// Initialize the script settings with the host's persisted values.
     pub fn set_script_settings(&mut self, settings: ScriptSettings) {
         self.host.script_settings = settings;
+    }
+
+    pub(crate) fn set_input_bindings(&mut self, bindings: [DeviceBinding; 80]) {
+        self.host.configuration_keys = Some(DeviceKeys::new(bindings));
     }
 
     /// Apply the host's startup and user platform settings to the session.

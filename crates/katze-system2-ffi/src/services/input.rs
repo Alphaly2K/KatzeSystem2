@@ -5,10 +5,21 @@ use katze_system2::{
 };
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KeyBinding {
     enabled: u32,
     codes: [[u8; 4]; 4],
     repeat: [[u32; 4]; 4],
+}
+
+impl From<KeyBinding> for DeviceBinding {
+    fn from(value: KeyBinding) -> Self {
+        Self {
+            enabled: value.enabled,
+            codes: value.codes,
+            repeat: value.repeat,
+        }
+    }
 }
 
 pub type ConfigureInput = unsafe extern "C" fn(u64, *const KeyBinding, usize) -> Status;

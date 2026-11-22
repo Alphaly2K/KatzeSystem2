@@ -574,6 +574,9 @@ typedef struct KatzeApi {
                                        uint32_t *accepted);
     /* Read display preferences. session_info reports the logical surface size. */
     KatzeStatus (*window_preferences)(KatzeSession, KatzeWindowPreferences *out);
+    /* Copy 80 key bindings for subsequent configuration saves. The host keeps
+     * its input device mapping in sync. */
+    KatzeStatus (*set_input_bindings)(KatzeSession, const KatzeKeyBinding *bindings, size_t count);
 } KatzeApi;
 
 typedef KatzeStatus (*KatzeGetApi)(uint32_t abi_version, uint32_t table_size, const KatzeApi **out);

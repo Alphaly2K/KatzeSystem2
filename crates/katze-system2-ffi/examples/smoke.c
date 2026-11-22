@@ -19,7 +19,8 @@ typedef struct Host {
     int worker_known;
     size_t opened, closed;
     size_t polls, presented, readbacks;
-    KatzeKeyBinding confirm;
+    KatzeKeyBinding *key_bindings;
+    unsigned binding_saves;
     size_t triangles;
     size_t appended;
     size_t file_opens, file_closes;
@@ -415,27 +416,28 @@ static KatzeStatus input(uint64_t context, uint32_t operation, KatzeInputState *
 
 static KatzeStatus configure_input(uint64_t context, const KatzeKeyBinding *bindings, size_t count) {
     Host *host = host_of(context);
-    assert(!host->polls && !host->confirm.enabled && count == 80);
+    assert(!host->polls && !host->key_bindings[0].enabled && count == 80);
     assert(bindings[0].enabled && !bindings[1].enabled && bindings[79].enabled);
     assert(bindings[0].codes[KATZE_DEVICE_KEYBOARD][2] == 13);
     assert(bindings[0].repeat[KATZE_DEVICE_KEYBOARD][2] == 7);
     assert(bindings[0].codes[KATZE_DEVICE_TOUCH][0] == 5);
     assert(bindings[79].codes[KATZE_DEVICE_JOYPAD][3] == 6);
-    host->confirm = bindings[0];
+    memcpy(host->key_bindings, bindings, count * sizeof(*bindings));
     return KATZE_OK;
 }
 
 static KatzeStatus input_confirm(uint64_t context, uint32_t operation, KatzeInputState *state) {
     Host *host = host_of(context);
-    assert(host->confirm.enabled);
+    const KatzeKeyBinding *confirm = &host->key_bindings[0];
+    assert(confirm->enabled);
     if (operation == KATZE_INPUT_POLL) ++host->polls;
     if (operation == KATZE_INPUT_KEY) {
         const uint8_t enter = 13;
         const int pressed = host->polls == 1 && state->key == 0 &&
-                            host->confirm.codes[KATZE_DEVICE_KEYBOARD][state->group] == enter;
+                            confirm->codes[KATZE_DEVICE_KEYBOARD][state->group] == enter;
         state->value = pressed ? 1 : 0;
         state->repeat = pressed && state->repeat ?
-                        host->confirm.repeat[KATZE_DEVICE_KEYBOARD][state->group] : 0;
+                        confirm->repeat[KATZE_DEVICE_KEYBOARD][state->group] : 0;
     }
     return KATZE_OK;
 }
@@ -444,7 +446,18 @@ static KatzeStatus store_bindings(uint64_t context, const KatzeStoreRequest *req
                                   KatzeStoreMetadata *metadata) {
     (void)metadata;
     Host *host = host_of(context);
-    assert(request->operation == KATZE_FILE_APPEND && request->task_id == 3);
+    assert(request->task_id == 3);
+    if (request->operation == KATZE_CONFIG_MAIN) {
+        char *xml = calloc(request->data.len + 1, 1);
+        assert(xml && host->binding_saves++ == 0);
+        memcpy(xml, request->data.data, request->data.len);
+        assert(strstr(xml, "<kb3_00>45</kb3_00>"));
+        assert(strstr(xml, "<kb3r_00>9</kb3r_00>"));
+        assert(strstr(xml, "<jp4_79>6</jp4_79>"));
+        free(xml);
+        return KATZE_OK;
+    }
+    assert(request->operation == KATZE_FILE_APPEND);
     assert(request->name.encoding == KATZE_NAME_BYTES &&
            name_is(request->name.bytes, "\xb2\xe2\xca\xd4.log") && host->appended < 2);
     assert(name_is(request->data, host->appended == 0 ? "1\r\n" : "0\r\n"));
@@ -1700,7 +1713,8 @@ int main(int argc, char *argv[]) {
     assert(folder.file_opens == 1 && folder.file_closes == 1);
     must(api->destroy(folder.session));
     assert(folder.opened == folder.closed);
-    Host bindings = { .root = argv[2] };
+    KatzeKeyBinding key_bindings[80] = {0};
+    Host bindings = { .root = argv[2], .key_bindings = key_bindings };
     const KatzeHost binding_host = {
         .struct_size = sizeof(binding_host), .context = (uint64_t)(uintptr_t)&bindings,
         .open = open_source, .read_at = read_source, .close = close_source,
@@ -1721,13 +1735,17 @@ int main(int argc, char *argv[]) {
                                     "</KEY></document>"),
     };
     must(api->create(&binding_create, &bindings.session));
-    assert(bindings.confirm.enabled);
-    for (uint32_t tick = 1; tick <= 2; ++tick) {
-        time = (KatzeFrameTime){tick, 1, 17 * tick};
-        must(api->step(bindings.session, &time, &flags));
-        assert(!flags);
-    }
-    assert(bindings.appended == 2 && bindings.polls == 2);
+    assert(key_bindings[0].enabled);
+    time = (KatzeFrameTime){1, 1, 17};
+    must(api->step(bindings.session, &time, &flags));
+    assert(!flags && bindings.appended == 1);
+    key_bindings[0].codes[KATZE_DEVICE_KEYBOARD][2] = 45;
+    key_bindings[0].repeat[KATZE_DEVICE_KEYBOARD][2] = 9;
+    must(api->set_input_bindings(bindings.session, key_bindings, 80));
+    assert(api->set_input_bindings(bindings.session, key_bindings, 81) == KATZE_E_INVALID);
+    time = (KatzeFrameTime){2, 1, 34};
+    must(api->step(bindings.session, &time, &flags));
+    assert(!flags && bindings.appended == 2 && bindings.polls == 2 && bindings.binding_saves == 1);
     must(api->destroy(bindings.session));
     assert(bindings.opened == bindings.closed);
     Host text = { .root = argv[2] };
