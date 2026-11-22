@@ -3,8 +3,8 @@ use katze_system2::{
     host::{
         graphics::Surface,
         model::{
-            MAX_BODY_OPTIONS_BYTES, ModelFrame, ModelPlayer, ModelSelection, ModelServices,
-            ModelSetting,
+            MAX_BODY_OPTIONS_BYTES, MAX_CURRENT_DIFFERENCES_BYTES, ModelDifferenceScale,
+            ModelFrame, ModelPlayer, ModelSelection, ModelServices, ModelSetting,
         },
         resources::ResourceServices,
         storage::SharedSource,
@@ -22,14 +22,15 @@ use std::{
 const MODEL_LIMIT: usize = 128 * 1024 * 1024;
 const FRAME_LIMIT: usize = 64 * 1024 * 1024;
 
-const BODY_OPTIONS: u8 = 1;
-const EFFECTS_MODE: u8 = 2;
-const TONE: u8 = 4;
-const EFFECTS_ACTIVE: u8 = 8;
-const DEFAULT_BODY_OPTIONS: u8 = 16;
-const CONFIGURATION: u8 = 32;
-const LOAD_TRANSITIONS: u8 = 64;
-const ACTION_CONTROL: u8 = 128;
+const BODY_OPTIONS: u16 = 1;
+const EFFECTS_MODE: u16 = 2;
+const TONE: u16 = 4;
+const EFFECTS_ACTIVE: u16 = 8;
+const DEFAULT_BODY_OPTIONS: u16 = 16;
+const CONFIGURATION: u16 = 32;
+const LOAD_TRANSITIONS: u16 = 64;
+const ACTION_CONTROL: u16 = 128;
+const DIFFERENCE_CONTROL: u16 = 256;
 
 #[derive(Default)]
 struct Configuration {
@@ -162,7 +163,7 @@ struct Player {
     input: ChildStdin,
     output: ChildStdout,
     last_frame: Option<ModelFrame>,
-    capabilities: u8,
+    capabilities: u16,
     configuration: Rc<RefCell<Configuration>>,
     settings_revision: Option<u64>,
     view_revision: u64,
@@ -244,13 +245,18 @@ impl Player {
     }
 
     fn request_words(&mut self, tag: u8, words: &[u32]) -> Result<bool> {
+        self.write_words(tag, words)?;
+        self.accepted()
+    }
+
+    fn write_words(&mut self, tag: u8, words: &[u32]) -> Result<()> {
         self.input.write_all(&[tag]).map_err(host_error)?;
         for word in words {
             self.input
                 .write_all(&word.to_le_bytes())
                 .map_err(host_error)?;
         }
-        self.accepted()
+        Ok(())
     }
 
     fn accepted(&mut self) -> Result<bool> {
@@ -263,6 +269,56 @@ impl Player {
 }
 
 impl ModelPlayer for Player {
+    fn set_differences(&mut self, keys: &[u8], mode: u32) -> Result<()> {
+        self.sync_configuration()?;
+        if self.capabilities & DIFFERENCE_CONTROL != 0 {
+            self.write_words(b'P', &[0, mode])?;
+            write_field(&mut self.input, keys).map_err(host_error)?;
+            if !self.accepted()? {
+                return Err(Error::new(0, "Model host rejected difference selection"));
+            }
+            self.last_frame = None;
+        }
+        Ok(())
+    }
+
+    fn current_differences(&mut self) -> Result<Vec<u8>> {
+        self.sync_configuration()?;
+        if self.capabilities & DIFFERENCE_CONTROL == 0 {
+            return Ok(Vec::new());
+        }
+        self.write_words(b'P', &[1])?;
+        read_field(&mut self.output, MAX_CURRENT_DIFFERENCES_BYTES)
+    }
+
+    fn set_difference_scale(
+        &mut self,
+        scale: ModelDifferenceScale,
+        parameter: Option<&[u8]>,
+        multiplier: f32,
+    ) -> Result<()> {
+        self.sync_configuration()?;
+        if self.capabilities & DIFFERENCE_CONTROL != 0 {
+            self.write_words(
+                b'P',
+                &[
+                    2,
+                    scale as u32,
+                    multiplier.to_bits(),
+                    u32::from(parameter.is_some()),
+                ],
+            )?;
+            if let Some(name) = parameter {
+                write_field(&mut self.input, name).map_err(host_error)?;
+            }
+            if !self.accepted()? {
+                return Err(Error::new(0, "Model host rejected difference scale"));
+            }
+            self.last_frame = None;
+        }
+        Ok(())
+    }
+
     fn attribute(&mut self, index: u32) -> Result<Option<[i32; 3]>> {
         self.sync_configuration()?;
         if self.capabilities & ACTION_CONTROL == 0 || !self.request_words(b'G', &[4, index])? {
@@ -331,18 +387,7 @@ impl ModelPlayer for Player {
             return Ok(Vec::new());
         }
         self.input.write_all(b"D").map_err(host_error)?;
-        let mut length = [0; 4];
-        self.output.read_exact(&mut length).map_err(host_error)?;
-        let length = u32::from_le_bytes(length) as usize;
-        if length > MAX_BODY_OPTIONS_BYTES {
-            return Err(Error::new(
-                0,
-                "Model host default body options are too long",
-            ));
-        }
-        let mut options = vec![0; length];
-        self.output.read_exact(&mut options).map_err(host_error)?;
-        Ok(options)
+        read_field(&mut self.output, MAX_BODY_OPTIONS_BYTES)
     }
 
     fn set_body_options(&mut self, options: &[u8]) -> Result<()> {
@@ -425,19 +470,39 @@ fn write_field(output: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
     output.write_all(bytes)
 }
 
+fn read_field(input: &mut impl Read, limit: usize) -> Result<Vec<u8>> {
+    let mut length = [0; 4];
+    input.read_exact(&mut length).map_err(host_error)?;
+    let length = u32::from_le_bytes(length) as usize;
+    if length > limit {
+        return Err(Error::new(
+            0,
+            "Model host response field exceeds its size limit",
+        ));
+    }
+    let mut bytes = vec![0; length];
+    input.read_exact(&mut bytes).map_err(host_error)?;
+    Ok(bytes)
+}
+
 fn read_tag(input: &mut impl Read) -> Result<u8> {
     let mut tag = [0];
     input.read_exact(&mut tag).map_err(host_error)?;
     Ok(tag[0])
 }
 
-fn read_capabilities(input: &mut impl Read) -> Result<Option<u8>> {
+fn read_capabilities(input: &mut impl Read) -> Result<Option<u16>> {
     Ok(match read_tag(input)? {
         b'N' => None,
         b'Y' => Some(0),
         b'B' => Some(BODY_OPTIONS),
         b'E' => Some(BODY_OPTIONS | EFFECTS_MODE),
-        b'C' => Some(read_tag(input)?),
+        b'C' => Some(u16::from(read_tag(input)?)),
+        b'X' => {
+            let mut mask = [0; 2];
+            input.read_exact(&mut mask).map_err(host_error)?;
+            Some(u16::from_le_bytes(mask))
+        }
         _ => return Err(Error::new(0, "Invalid model host acknowledgement")),
     })
 }
@@ -476,12 +541,14 @@ mod tests {
             (b"BY", Some(BODY_OPTIONS)),
             (b"EY", Some(BODY_OPTIONS | EFFECTS_MODE)),
             (b"C\x0cY", Some(TONE | EFFECTS_ACTIVE)),
+            (b"X\x04\x01Y", Some(TONE | DIFFERENCE_CONTROL)),
         ] {
             let mut input = message;
             assert_eq!(read_capabilities(&mut input).unwrap(), expected);
             assert_eq!(input, b"Y");
         }
         assert!(read_capabilities(&mut b"C".as_slice()).is_err());
+        assert!(read_capabilities(&mut b"X\x04".as_slice()).is_err());
     }
 
     #[test]
