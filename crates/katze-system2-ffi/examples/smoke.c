@@ -38,7 +38,8 @@ typedef struct Host {
     int model_authored_voice, model_host_filter;
     uint32_t model_filter;
     size_t model_pending_checks, model_presented;
-    uint32_t model_until;
+    uint8_t model_frame_bgra[4], model_expected_alpha;
+    uint32_t model_until, model_fade_until;
     unsigned fullscreen_toggles, minimize_calls, close_confirmations, raised;
     unsigned property_requests, menu_rebuilds, menu_items;
     unsigned system_requests;
@@ -493,16 +494,22 @@ static KatzeStatus refresh_actor_effects(uint64_t context) {
 
 static KatzeStatus start_actor_fade(uint64_t context, uint64_t token, uint32_t duration_ms) {
     size_t call = host_of(context)->model_controls++;
-    assert(token == 17 && (call == 30 || call == 31));
-    assert(duration_ms == (call == 30 ? 0u : UINT32_C(0x80000060)));
+    assert(token == 17 && (call == 30 || call == 31 || call == 33));
+    assert(duration_ms == (call == 30 ? 0u : call == 31 ? UINT32_C(0x80000060) : 20u));
     return KATZE_OK;
 }
 
 static KatzeStatus actor_effect_active(uint64_t context, uint64_t token, uint32_t time) {
     Host *host = host_of(context);
     size_t check = host->model_pending_checks++;
-    assert(token == 17 && check < 2 && time == 17 && host->model_controls == 31 + check);
-    return check == 0 ? KATZE_ABSENT : KATZE_OK;
+    assert(token == 17 && check < 7);
+    if (check < 2) {
+        assert(time == 17 && host->model_controls == 31 + check);
+        return check == 0 ? KATZE_ABSENT : KATZE_OK;
+    }
+    assert(host->model_controls == 34 && time == 17 + 5 * (check - 2));
+    if (check == 2) host->model_fade_until = time + 20;
+    return time < host->model_fade_until ? KATZE_OK : KATZE_ABSENT;
 }
 
 static KatzeStatus set_actor_color_filter(uint64_t context, uint64_t token, uint32_t mode) {
@@ -605,6 +612,13 @@ static KatzeStatus model_frame(uint64_t context, uint64_t token, uint32_t time,
     assert(token == 17 && time > 0);
     const uint8_t *pixels = host->model_filter && host->model_host_filter
         ? model_filtered_bgra : model_bgra;
+    if (host->model_fade_until) {
+        memcpy(host->model_frame_bgra, pixels, sizeof(host->model_frame_bgra));
+        if (time < host->model_fade_until) {
+            host->model_frame_bgra[3] = 255 - (host->model_fade_until - time) * 48 / 5;
+        }
+        pixels = host->model_frame_bgra;
+    }
     *out = (KatzeModelOutput){ {1, 1}, {-1, -1}, { pixels, sizeof(model_bgra) } };
     return KATZE_OK;
 }
@@ -664,7 +678,9 @@ static KatzeStatus render(uint64_t context, uint32_t purpose, const KatzeFrame *
             if (host->model_filter) {
                 expected = host->model_host_filter ? model_filtered_bgra : model_negative_bgra;
             }
-            assert(!memcmp(texture->bgra.data, expected, sizeof(model_bgra)));
+            assert(!memcmp(texture->bgra.data, expected, 3));
+            uint8_t expected_alpha = host->model_expected_alpha ? host->model_expected_alpha : expected[3];
+            assert(texture->bgra.data[3] == expected_alpha);
             ++host->model_presented;
         }
         return KATZE_OK;
@@ -1179,11 +1195,16 @@ int main(int argc, char *argv[]) {
         actor_create.model = &actor_model;
         must(api->create(&actor_create, &actor.session));
         float voice_pcm[4096];
-        for (uint32_t tick = 1; tick <= 4; ++tick) {
-            KatzeFrameTime time = { tick, 1, 17 * tick };
+        static const uint8_t fade_alpha[] = {63, 111, 159, 207, 255, 255};
+        for (uint32_t index = 0; index < sizeof(fade_alpha); ++index) {
+            uint32_t tick = index + 1;
+            KatzeFrameTime time = { tick, 1, 17 + 5 * index };
             uint32_t flags;
             must(api->step(actor.session, &time, &flags));
+            actor.model_expected_alpha = fade_alpha[index];
+            const size_t presented = actor.model_presented;
             must(api->present(actor.session));
+            assert(actor.model_presented == presented + 1);
             if (tick <= 2) {
                 must(api->mix_stereo(actor.session, 44100, voice_pcm, tick == 1 ? 64 : 2048));
             }
@@ -1192,7 +1213,7 @@ int main(int argc, char *argv[]) {
         assert(actor.model_voice_tracks == (authored ? 2u : 0u));
         assert(actor.model_voice_updates == (authored ? 0u : 2u));
         assert(actor.model_voice_nonzero == (authored ? 0u : 1u));
-        assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 33 && actor.model_pending_checks == 2 && actor.model_presented > 0);
+        assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 34 && actor.model_pending_checks == 7);
         must(api->destroy(actor.session));
         assert(actor.model_closed == 1 && actor.opened == actor.closed);
     }
