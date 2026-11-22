@@ -9,7 +9,7 @@ pub(super) struct Status {
     pub position: usize,
     pub remaining: u32,
     pub completed: u64,
-    pub signal: u32,
+    pub signal: Option<super::signal::SignalWindow>,
 }
 
 pub(super) enum Action {
@@ -73,10 +73,7 @@ impl SoundState {
                 position: channel.position_frames(),
                 remaining: channel.remaining_plays(),
                 completed: channel.completed_passes(),
-                signal: channel
-                    .source
-                    .as_ref()
-                    .map_or(0, |source| channel.playback.signal_level(source)),
+                signal: channel.pcm_signal_window(),
                 ..Status::default()
             }))
         });
@@ -159,10 +156,7 @@ impl SoundState {
         status.generation = status.generation.wrapping_add(1);
         match &action {
             Action::Replace(sound) => {
-                status.signal = sound
-                    .source
-                    .as_ref()
-                    .map_or(0, |source| sound.playback.signal_level(source));
+                status.signal = sound.pcm_signal_window();
                 status.playing = sound.playback.playing;
                 status.position = sound.playback.position;
                 status.remaining = sound.playback.remaining;
@@ -176,10 +170,7 @@ impl SoundState {
                 status.remaining = *count;
                 status.completed = 0;
                 let sound = &self.channels[channel];
-                status.signal = sound
-                    .source
-                    .as_ref()
-                    .map_or(0, |source| sound.playback.signal_level(source));
+                status.signal = sound.pcm_signal_window();
             }
             Action::Pause => status.playing = false,
             Action::Stop => {
@@ -187,10 +178,7 @@ impl SoundState {
                 status.position = 0;
                 status.completed = 0;
                 let sound = &self.channels[channel];
-                status.signal = sound
-                    .source
-                    .as_ref()
-                    .map_or(0, |source| sound.playback.signal_level(source));
+                status.signal = sound.pcm_signal_window();
             }
             Action::Count(count, _) => {
                 status.remaining = *count;
@@ -361,10 +349,7 @@ impl ConnectedMixer {
                     status.position = channel.position_frames();
                     status.remaining = channel.remaining_plays();
                     status.completed = channel.completed_passes();
-                    status.signal = channel
-                        .source
-                        .as_ref()
-                        .map_or(0, |source| channel.playback.signal_level(source));
+                    status.signal = channel.pcm_signal_window();
                 }
             }
         }

@@ -12,6 +12,7 @@ pub(super) struct ChannelClock {
 pub struct SoundChannel {
     pub(super) clock: ChannelClock,
     pub(super) signal_enabled: bool,
+    pub(super) authored_signal: Option<super::signal::AuthoredSignal>,
     pub(super) file: Vec<u8>,
     pub(super) tags: std::collections::BTreeMap<Vec<u8>, u32>,
     pub(super) source: Option<Source>,
@@ -41,6 +42,7 @@ impl Default for SoundChannel {
         Self {
             clock: ChannelClock::default(),
             signal_enabled: false,
+            authored_signal: None,
             file: Vec::new(),
             tags: Default::default(),
             source: None,
@@ -183,6 +185,14 @@ impl SoundChannel {
         self.loop_range
     }
 
+    pub(super) fn pcm_signal_window(&self) -> Option<super::signal::SignalWindow> {
+        let source = self.source.as_ref()?;
+        let levels = self.playback.signal_levels(source);
+        let mut window = [0; super::signal::SIGNAL_WINDOWS];
+        window[..levels.len()].copy_from_slice(levels);
+        Some(window)
+    }
+
     pub(super) fn duration_ms(&self) -> u32 {
         self.source.as_ref().map_or(0, |pcm| {
             ((pcm.frames() as f64 / f64::from(pcm.sample_rate())) * 1000.0) as u64 as u32
@@ -191,6 +201,7 @@ impl SoundChannel {
 
     pub(super) fn unload(&mut self) {
         self.file.clear();
+        self.authored_signal = None;
         self.source = None;
         self.playback = Playback::default();
         self.resampler = super::mix::Resampler::default();

@@ -19,6 +19,10 @@ impl Playback {
         self.signal.level(self.position, pcm.channels())
     }
 
+    pub(super) fn signal_levels(&self, pcm: &Source) -> &[u32] {
+        self.signal.levels_from(self.position, pcm.channels())
+    }
+
     pub(super) fn set_signal_enabled(&mut self, enabled: bool) {
         self.signal.set_enabled(enabled);
     }
@@ -38,7 +42,7 @@ impl Playback {
         }
         let frame_bytes = usize::from(pcm.channels()) * 2;
         let step = self.signal.step();
-        let mut values = [0; 80];
+        let mut values = [0; super::signal::SIGNAL_WINDOWS];
         for (index, value) in values.iter_mut().enumerate() {
             let start = index * step;
             let end = (start + step).min(self.buffered.frames * frame_bytes);

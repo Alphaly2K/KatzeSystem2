@@ -1,4 +1,40 @@
 use super::{SoundState, output::Action};
+use crate::{Error, Result, read};
+use std::{num::NonZeroU32, sync::Arc};
+
+pub(in crate::audio) const SIGNAL_WINDOWS: usize = 80;
+pub(super) type SignalWindow = [u32; SIGNAL_WINDOWS];
+
+#[derive(Clone)]
+pub(super) struct AuthoredSignal {
+    period_ms: NonZeroU32,
+    levels: Arc<[u16]>,
+}
+
+impl AuthoredSignal {
+    pub(super) fn parse(bytes: &[u8]) -> Result<Option<Self>> {
+        if !bytes.starts_with(b"PVL\0") {
+            return Ok(None);
+        }
+        let count = read::u32_at(bytes, 8)? as usize;
+        let period_ms = NonZeroU32::new(read::u32_at(bytes, 12)?)
+            .ok_or_else(|| Error::new(12, "声音电平表的采样间隔为零"))?;
+        let len = count
+            .checked_mul(2)
+            .filter(|&len| len <= read::MAX_BYTES)
+            .ok_or_else(|| Error::new(8, "声音电平表的采样数量超过上限"))?;
+        let levels = read::range(bytes, 16, len)?
+            .chunks_exact(2)
+            .map(|value| u16::from_le_bytes(value.try_into().unwrap()))
+            .collect();
+        Ok(Some(Self { period_ms, levels }))
+    }
+
+    pub(super) fn levels_from(&self, elapsed_ms: u32) -> &[u16] {
+        let index = (elapsed_ms / self.period_ms.get()) as usize;
+        self.levels.get(index..).unwrap_or_default()
+    }
+}
 
 impl SoundState {
     /// 启用物理通道的信号测量；逻辑通道先沿当前备用通道解析。
@@ -8,6 +44,65 @@ impl SoundState {
             self.channels[index].playback.set_signal_enabled(enabled);
             self.output_action(index, Action::Signal(enabled));
         }
+    }
+
+    pub(super) fn signal_level_at(&self, channel: u32, time_ms: u32) -> u32 {
+        let Some(index) = self.property_channel(channel) else {
+            return 0;
+        };
+        let sound = &self.channels[index];
+        if let Some(signal) = &sound.authored_signal {
+            return signal
+                .levels_from(time_ms.wrapping_sub(sound.started_tick))
+                .first()
+                .copied()
+                .map_or(0, u32::from);
+        }
+        self.signal_level(channel)
+    }
+
+    pub(super) fn write_signal_window(
+        &self,
+        channel: u32,
+        time_ms: u32,
+        output: Option<&mut [u8]>,
+    ) -> usize {
+        let Some(index) = self.property_channel(channel) else {
+            return 0;
+        };
+        let sound = &self.channels[index];
+        let Some(output) = output else {
+            return if sound.authored_signal.is_some() || sound.source.is_some() {
+                SIGNAL_WINDOWS
+            } else {
+                0
+            };
+        };
+        if let Some(signal) = &sound.authored_signal {
+            output.fill(0);
+            let levels = signal.levels_from(time_ms.wrapping_sub(sound.started_tick));
+            let count = levels.len().min(output.len() / 4);
+            for (word, &level) in output.chunks_exact_mut(4).zip(levels) {
+                word.copy_from_slice(&u32::from(level).to_le_bytes());
+            }
+            return count;
+        }
+        let window = match &sound.progress {
+            Some(progress) => {
+                progress
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .signal
+            }
+            None => sound.pcm_signal_window(),
+        };
+        let Some(window) = window else {
+            return 0;
+        };
+        for (word, level) in output.chunks_exact_mut(4).zip(window) {
+            word.copy_from_slice(&level.to_le_bytes());
+        }
+        SIGNAL_WINDOWS.min(output.len() / 4)
     }
 
     /// 返回当前播放窗口的原始 PCM 变化量，独立于音量和声像。
@@ -20,7 +115,9 @@ impl SoundState {
             return progress
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
-                .signal;
+                .signal
+                .as_ref()
+                .map_or(0, |window| window[0]);
         }
         sound
             .source
@@ -33,7 +130,7 @@ impl SoundState {
 pub(super) struct Signal {
     enabled: bool,
     step: usize,
-    values: [u32; 80],
+    values: SignalWindow,
 }
 
 impl Default for Signal {
@@ -41,7 +138,7 @@ impl Default for Signal {
         Self {
             enabled: false,
             step: 0,
-            values: [0; 80],
+            values: [0; SIGNAL_WINDOWS],
         }
     }
 }
@@ -60,13 +157,17 @@ impl Signal {
         self.enabled
     }
     pub(super) fn level(&self, position: usize, channels: u8) -> u32 {
-        if self.step == 0 {
-            return 0;
-        }
-        self.values
-            .get(position * usize::from(channels) * 2 / self.step)
+        self.levels_from(position, channels)
+            .first()
             .copied()
             .unwrap_or(0)
+    }
+    pub(super) fn levels_from(&self, position: usize, channels: u8) -> &[u32] {
+        position
+            .saturating_mul(usize::from(channels) * 2)
+            .checked_div(self.step)
+            .and_then(|index| self.values.get(index..))
+            .unwrap_or_default()
     }
     pub(super) fn refresh(&mut self, samples: &[i16], channels: u8) {
         if !self.enabled {
@@ -76,7 +177,7 @@ impl Signal {
             *value = measure_range(samples, index * self.step, self.step, channels);
         }
     }
-    pub(super) fn set_values(&mut self, values: [u32; 80]) {
+    pub(super) fn set_values(&mut self, values: SignalWindow) {
         self.values = values;
     }
     pub(super) fn step(&self) -> usize {
@@ -167,10 +268,14 @@ mod tests {
                         sound.mix_stereo(80, &mut samples).unwrap();
                     }
                     assert_eq!(samples, [0.; 8]);
-                    assert_eq!(
-                        sound.signal_level(0),
-                        if whole && index >= 79 { 0 } else { 3000 }
-                    );
+                    let level = if whole && index >= 79 { 0 } else { 3000 };
+                    assert_eq!(sound.signal_level(0), level);
+                    let mut window = [0; 8];
+                    assert_eq!(sound.write_signal_window(0, 0, Some(&mut window)), 2);
+                    assert_eq!(u32::from_le_bytes(window[..4].try_into().unwrap()), level);
+                    if index == 1 {
+                        assert_eq!(u32::from_le_bytes(window[4..].try_into().unwrap()), 3000);
+                    }
                 }
                 sound.set_signal_enabled(0, false);
                 assert_eq!(sound.signal_level(0), if whole { 0 } else { 3000 });

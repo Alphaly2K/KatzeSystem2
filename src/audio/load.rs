@@ -57,6 +57,7 @@ impl SoundState {
         let services = services.ok_or_else(|| Error::new(0, "宿主未提供声音资源服务"))?;
         let sound = &mut self.channels[physical as usize];
         sound.file.clear();
+        sound.authored_signal = None;
         sound.source = None;
         sound.playback = Playback::default();
         sound.resampler = super::mix::Resampler::default();
@@ -108,7 +109,7 @@ impl SoundState {
             self.channels[logical as usize].linked = Some(physical);
         }
         self.output_replace(physical as usize);
-        load_metadata(services, name, &mut self.channels[physical as usize].tags)
+        load_metadata(services, name, &mut self.channels[physical as usize])
     }
 }
 
@@ -130,10 +131,10 @@ fn load_source(
 fn load_metadata(
     services: &mut dyn ResourceServices,
     file: &[u8],
-    tags: &mut std::collections::BTreeMap<Vec<u8>, u32>,
+    sound: &mut super::SoundChannel,
 ) -> Result<()> {
     let stem = metadata_stem(file);
-    load_tags(services, stem, tags)?;
+    load_tags(services, stem, &mut sound.tags)?;
     for extension in [b"plv".as_slice(), b"lpb", b"lv"] {
         let mut name = services.resolve(b"sound", stem)?;
         name.truncate(
@@ -147,11 +148,15 @@ fn load_metadata(
         if name.len() >= 1024 {
             return Err(Error::new(0, "声音附加资源名称超过缓冲区容量"));
         }
-        if services
+        if let Some(bytes) = services
             .read(&name, ResourceMode::LooseFirst)?
-            .is_some_and(|bytes| !bytes.is_empty())
+            .filter(|bytes| !bytes.is_empty())
         {
-            return Err(Error::new(0, "声音附加资源内容尚未接入"));
+            if extension == b"plv" {
+                sound.authored_signal = super::signal::AuthoredSignal::parse(&bytes)?;
+            } else {
+                return Err(Error::new(0, "声音附加资源内容尚未接入"));
+            }
         }
     }
     Ok(())

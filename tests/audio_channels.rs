@@ -26,6 +26,7 @@ struct Source {
     events: Vec<Event>,
     fail: bool,
     metadata: Option<Vec<u8>>,
+    plv: Option<Vec<u8>>,
 }
 
 struct Resources(Rc<RefCell<Source>>);
@@ -52,6 +53,7 @@ impl ResourceServices for Resources {
             b"audio/long.ogg" => Some(LONG_MONO.to_vec()),
             b"audio/corrupt.ogg" => Some(vec![1, 2, 3]),
             b"tag/tone.tag" => source.metadata.clone(),
+            b"sound/tone.plv" => source.plv.clone(),
             _ => None,
         })
     }
@@ -1087,6 +1089,49 @@ fn channel_properties_keep_resource_defaults_and_update_only_the_linked_target()
         runtime.dispatch_command(0, command(191, 5)).unwrap(),
         (-43i32) as u32
     );
+}
+
+#[test]
+fn authored_signal_levels_follow_the_voice_clock_and_clear_on_replacement() -> Result<()> {
+    let (mut runtime, source) = setup();
+    let mut plv = b"PVL\0".to_vec();
+    for word in [1u32, 3, 10] {
+        plv.extend(word.to_le_bytes());
+    }
+    for level in [127u16, 1024, u16::MAX] {
+        plv.extend(level.to_le_bytes());
+    }
+    source.borrow_mut().plv = Some(plv);
+    load(&mut runtime, &mut record(5, 0, 0, b"audio/tone.ogg"))?;
+    let start = u32::MAX - 15;
+    runtime.host_mut().system_time_ms = start;
+    runtime.dispatch_command(0, command(183, 5))?;
+    for (elapsed, level) in [(0, 127), (9, 127), (10, 1024), (29, 65535), (30, 0)] {
+        runtime.host_mut().system_time_ms = start.wrapping_add(elapsed);
+        assert_eq!(runtime.dispatch_command(0, command(213, 5))?, level);
+    }
+    runtime.host_mut().system_time_ms = start.wrapping_add(10);
+    assert_eq!(runtime.dispatch_command(0, command(214, 5))?, 80);
+    let mut window = [0xff; 12];
+    assert_eq!(
+        runtime.dispatch_command_with_buffers(
+            0,
+            command(214, 5),
+            &mut CommandBuffers {
+                data1: Some(&mut window),
+                ..Default::default()
+            },
+        )?,
+        2
+    );
+    assert_eq!(
+        window,
+        [1024u32, 65535, 0].map(u32::to_le_bytes).as_flattened()
+    );
+    runtime.host_mut().system_time_ms = start;
+    load(&mut runtime, &mut record(5, 0, 0, b"audio/stereo.ogg"))?;
+    assert_eq!(runtime.dispatch_command(0, command(213, 5))?, 0);
+    Ok(())
 }
 
 #[test]

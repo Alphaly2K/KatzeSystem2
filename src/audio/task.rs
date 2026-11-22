@@ -198,7 +198,17 @@ impl TaskObject for SoundObject {
                 return Ok(CommandOutcome::finished(false));
             }
             213 => {
-                *output = self.audio.signal_level(command.data[0]);
+                *output = self
+                    .audio
+                    .signal_level_at(command.data[0], host.system_time_ms());
+                return Ok(CommandOutcome::finished(false));
+            }
+            214 => {
+                *output = self.audio.write_signal_window(
+                    command.data[0],
+                    host.system_time_ms(),
+                    buffers.data1.as_deref_mut(),
+                ) as u32;
                 return Ok(CommandOutcome::finished(false));
             }
             215 => {
