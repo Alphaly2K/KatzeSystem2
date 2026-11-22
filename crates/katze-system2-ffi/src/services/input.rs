@@ -1,6 +1,6 @@
 use super::{Host, Status, callback_status};
 use katze_system2::{
-    Error, Result,
+    Result,
     host::input::{DeviceBinding, InputDevice, KeySample, PointerSample},
 };
 
@@ -39,6 +39,7 @@ pub struct InputState {
 pub type Input = unsafe extern "C" fn(u64, u32, *mut InputState) -> Status;
 
 #[repr(u32)]
+#[derive(Clone, Copy)]
 enum Operation {
     Poll = 1,
     Pointer,
@@ -73,14 +74,14 @@ impl Host {
     fn input(self, op: Operation, mut state: InputState) -> Result<InputState> {
         if let Some(input) = self.0.input {
             let status = unsafe { input(self.0.context, op as u32, &mut state) };
-            if !callback_status(status, "input")? {
-                return Err(Error::new(
-                    0,
-                    "Host input callback did not handle the query",
-                ));
+            if callback_status(status, "input")? {
+                return Ok(state);
             }
         }
-        Ok(state)
+        Ok(InputState {
+            value: u32::from(matches!(op, Operation::Foreground)),
+            ..Default::default()
+        })
     }
 
     fn signal(self, op: Operation) -> Result<()> {
@@ -113,11 +114,7 @@ impl InputDevice for Host {
         )?;
         Ok(KeySample {
             mask: state.value,
-            repeat: if self.0.input.is_some() {
-                state.repeat
-            } else {
-                0
-            },
+            repeat: state.repeat,
         })
     }
 

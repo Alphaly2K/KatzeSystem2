@@ -432,16 +432,20 @@ static KatzeStatus input_confirm(uint64_t context, uint32_t operation, KatzeInpu
     Host *host = host_of(context);
     const KatzeKeyBinding *confirm = &host->key_bindings[0];
     assert(confirm->enabled);
-    if (operation == KATZE_INPUT_POLL) ++host->polls;
-    if (operation == KATZE_INPUT_KEY) {
+    if (operation == KATZE_INPUT_POLL) {
+        ++host->polls;
+        return KATZE_OK;
+    }
+    if (operation == KATZE_INPUT_KEY && state->key == 0) {
         const uint8_t enter = 13;
-        const int pressed = host->polls == 1 && state->key == 0 &&
+        const int pressed = host->polls == 1 &&
                             confirm->codes[KATZE_DEVICE_KEYBOARD][state->group] == enter;
         state->value = pressed ? 1 : 0;
         state->repeat = pressed && state->repeat ?
                         confirm->repeat[KATZE_DEVICE_KEYBOARD][state->group] : 0;
+        return KATZE_OK;
     }
-    return KATZE_OK;
+    return KATZE_ABSENT;
 }
 
 static KatzeStatus store_bindings(uint64_t context, const KatzeStoreRequest *request,

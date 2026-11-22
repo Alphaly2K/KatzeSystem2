@@ -120,7 +120,9 @@ typedef struct KatzeInputState {
     uint32_t value;
     uint8_t history[32];
 } KatzeInputState;
-/* Return OK after handling the operation. POINTER writes logical x, y, and
+/* Return OK after handling the operation. ABSENT uses the default for the
+ * operation: focused, idle input or no device action. Other statuses fail the
+ * update. POINTER writes logical x, y, and
  * active to value. KEY receives the logical key, group, and repeat request.
  * Write the event mask to value and the initial repeat flag to repeat.
  * TAKE_WHEEL writes the event mask and consumes pending events. FOREGROUND and
