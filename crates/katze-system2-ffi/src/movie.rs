@@ -21,7 +21,6 @@ pub struct Metadata {
 }
 
 #[repr(C)]
-#[derive(Default)]
 pub struct Output {
     decoded_until: f64,
     video_time: f64,
@@ -30,6 +29,20 @@ pub struct Output {
     pcm: *const f32,
     pcm_samples: usize,
     ended: u32,
+}
+
+impl Default for Output {
+    fn default() -> Self {
+        Self {
+            decoded_until: 0.,
+            video_time: 0.,
+            audio_time: 0.,
+            video_bgra: Bytes::default(),
+            pcm: std::ptr::null(),
+            pcm_samples: 0,
+            ended: 0,
+        }
+    }
 }
 
 pub type Open = unsafe extern "C" fn(u64, *const SourceReader, *mut u64, *mut Metadata) -> Status;

@@ -84,10 +84,19 @@ fn boundary(run: impl FnOnce() -> FfiResult<()>) -> Status {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct Bytes {
     data: *const u8,
     len: usize,
+}
+
+impl Default for Bytes {
+    fn default() -> Self {
+        Self {
+            data: ptr::null(),
+            len: 0,
+        }
+    }
 }
 
 impl Bytes {
