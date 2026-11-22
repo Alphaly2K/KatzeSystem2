@@ -371,6 +371,9 @@ typedef struct KatzeModelHost {
     /* Reapply the current effect settings to this session's live models,
      * preserving each model's overrides. */
     KatzeStatus (*refresh_effects)(uint64_t context);
+    /* Request a fade for the next update. Zero applies without blending.
+     * Honor the session fade setting and report active fades in effects_active. */
+    KatzeStatus (*start_fade)(uint64_t context, uint64_t token, uint32_t duration_ms);
 } KatzeModelHost;
 
 /* toggle_fullscreen, minimize and confirm_close are required. Write the

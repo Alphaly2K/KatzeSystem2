@@ -488,6 +488,20 @@ static KatzeStatus refresh_actor_effects(uint64_t context) {
     return KATZE_OK;
 }
 
+static KatzeStatus start_actor_fade(uint64_t context, uint64_t token, uint32_t duration_ms) {
+    size_t call = host_of(context)->model_controls++;
+    assert(token == 17 && (call == 30 || call == 31));
+    assert(duration_ms == (call == 30 ? 0u : UINT32_C(0x80000060)));
+    return KATZE_OK;
+}
+
+static KatzeStatus actor_effect_active(uint64_t context, uint64_t token, uint32_t time) {
+    Host *host = host_of(context);
+    size_t check = host->model_pending_checks++;
+    assert(token == 17 && check < 2 && time == 17 && host->model_controls == 31 + check);
+    return check == 0 ? KATZE_ABSENT : KATZE_OK;
+}
+
 static KatzeStatus start_actor_lip_track(uint64_t context, uint64_t token, uint32_t kind,
                                          KatzeBytes data, uint32_t started_ms) {
     Host *host = host_of(context);
@@ -1138,6 +1152,8 @@ int main(int argc, char *argv[]) {
         actor_model.set_waiting_motion = set_actor_waiting_motion;
         actor_model.set_inertia_group = set_actor_inertia_group;
         actor_model.refresh_effects = refresh_actor_effects;
+        actor_model.start_fade = start_actor_fade;
+        actor_model.effects_active = actor_effect_active;
         KatzeCreateInfo actor_create = model_create;
         actor_create.host = &actor_services;
         actor_create.entry = (KatzeBytes)BYTES("model-ordinary");
@@ -1157,7 +1173,7 @@ int main(int argc, char *argv[]) {
         assert(actor.model_voice_tracks == (authored ? 2u : 0u));
         assert(actor.model_voice_updates == (authored ? 0u : 2u));
         assert(actor.model_voice_nonzero == (authored ? 0u : 1u));
-        assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 30 && actor.model_presented > 0);
+        assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 32 && actor.model_pending_checks == 2 && actor.model_presented > 0);
         must(api->destroy(actor.session));
         assert(actor.model_closed == 1 && actor.opened == actor.closed);
     }

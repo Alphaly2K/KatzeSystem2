@@ -218,6 +218,13 @@ pub trait ModelPlayer {
         Ok(())
     }
 
+    /// Request a fade for the next model update, subject to the current fade
+    /// setting. Zero applies without blending. Report an active fade through
+    /// [`Self::effects_active`].
+    fn start_fade(&mut self, _duration_ms: u32) -> Result<()> {
+        Ok(())
+    }
+
     /// End active model effects, leaving the selected differences in place.
     fn clear_effects(&mut self) -> Result<()> {
         Ok(())

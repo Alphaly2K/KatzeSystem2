@@ -80,6 +80,7 @@ pub struct ModelHostCallbacks {
     set_waiting_motion: Option<unsafe extern "C" fn(u64, u64, Bytes) -> Status>,
     set_inertia_group: Option<unsafe extern "C" fn(u64, u64, Bytes, u32) -> Status>,
     refresh_effects: Option<unsafe extern "C" fn(u64) -> Status>,
+    start_fade: Option<SetMode>,
 }
 
 #[derive(Clone, Copy)]
@@ -216,6 +217,15 @@ struct Player {
 }
 
 impl ModelPlayer for Player {
+    fn start_fade(&mut self, duration_ms: u32) -> Result<()> {
+        let callbacks = self.services.callbacks;
+        if let Some(start) = callbacks.start_fade {
+            let status = unsafe { start(callbacks.context, self.token, duration_ms) };
+            available(status, "start model fade")?;
+        }
+        Ok(())
+    }
+
     fn set_inertia_group(&mut self, group: Option<&[u8]>, mode: u32) -> Result<()> {
         let callbacks = self.services.callbacks;
         if let Some(callback) = callbacks.set_inertia_group {

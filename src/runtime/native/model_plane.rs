@@ -5,7 +5,7 @@ use crate::{
         ACTION_ACTIVE, ADVANCE_ACTION, ATTRIBUTE, BIND_VOICE, BUSY, CLEAR_ACTIONS, CLEAR_EFFECTS,
         GET_DIFFERENCES, LOAD, RESET_INERTIA_GROUPS, SCALE_DIFFERENCE_SPEED,
         SCALE_DIFFERENCE_VALUE, SET_BLINK_MODE, SET_DIFFERENCES, SET_EFFECTS_MODE, SET_FILTER,
-        SET_INERTIA_GROUP, SET_LIP_MODE, SET_TONE, SET_WAITING_MOTION, START_ACTION,
+        SET_INERTIA_GROUP, SET_LIP_MODE, SET_TONE, SET_WAITING_MOTION, START_ACTION, START_FADE,
         STOP_WAITING_MOTION,
     },
     host::model::MAX_CURRENT_DIFFERENCES_BYTES,
@@ -203,6 +203,10 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
             }
             930 if arguments.len() == 4 => {
                 self.command_target(target, STOP_WAITING_MOTION, [0; 3])?;
+                Ok(NativeReturn::Continue)
+            }
+            931 if arguments.len() == 8 => {
+                self.command_target(target, START_FADE, [0, read::u32_at(arguments, 4)?, 0])?;
                 Ok(NativeReturn::Continue)
             }
             1027 if arguments.len() == 8 => {

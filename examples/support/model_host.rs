@@ -37,6 +37,7 @@ const LIP_TRACK: u16 = 1024;
 const FEATURE_MODE: u16 = 2048;
 const WAITING_MOTION: u16 = 4096;
 const INERTIA_GROUP: u16 = 8192;
+const FADE: u16 = 16384;
 
 #[derive(Default)]
 struct Configuration {
@@ -280,6 +281,14 @@ impl Player {
 }
 
 impl ModelPlayer for Player {
+    fn start_fade(&mut self, duration_ms: u32) -> Result<()> {
+        self.sync_configuration()?;
+        if self.capabilities & FADE != 0 && !self.request_words(b'H', &[duration_ms])? {
+            return Err(Error::new(0, "Model host rejected fade"));
+        }
+        Ok(())
+    }
+
     fn set_inertia_group(&mut self, group: Option<&[u8]>, mode: u32) -> Result<()> {
         self.sync_configuration()?;
         if self.capabilities & INERTIA_GROUP != 0 {

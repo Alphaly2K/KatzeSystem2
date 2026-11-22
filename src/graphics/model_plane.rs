@@ -32,6 +32,7 @@ pub(crate) const SET_BLINK_MODE: u32 = 550;
 pub(crate) const SET_LIP_MODE: u32 = 551;
 pub(crate) const SET_WAITING_MOTION: u32 = 552;
 pub(crate) const STOP_WAITING_MOTION: u32 = 553;
+pub(crate) const START_FADE: u32 = 554;
 
 pub(crate) const CLEAR_ACTIONS: u32 = 559;
 pub(crate) const START_ACTION: u32 = 560;
@@ -336,6 +337,11 @@ impl TaskObject for ModelPlane {
                         None
                     };
                     player.set_waiting_motion(name)?;
+                }
+            }
+            START_FADE => {
+                if let Some(player) = &mut self.player {
+                    player.start_fade(command.data[1])?;
                 }
             }
             START_ACTION => {
