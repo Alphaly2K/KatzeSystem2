@@ -86,7 +86,7 @@ KATZE_PARTICLE_HOST="$PWD/particle-host.exe" cargo run --release --example runpr
 
 装载电影需要宿主先通过 `set_movie_decoder_factory` 注册 `host::movie::MovieDecoderFactory`。工厂打开 `SharedSource`，解码器返回 BGRA 帧与交错 PCM。更换工厂不影响已装载电影。默认库构建无需 C 工具链；启用 `builtin-mpeg` 并注册 `movie::MpegDecoderFactory` 可解码 MPEG-1 视频及 MP2／MP3 音轨。
 
-角色模型由 `set_model_services` 注册的宿主负责。会话已绑定资源服务时，`ModelServices::open_with_resources` 同时接收 FES 模型选择的原始字节和会话的资源解析器，可沿用同一归档、补丁和散装资源查找规则。自行管理资源的宿主可实现 `ModelServices::open`。 宿主可用 `ModelSelection::parse` 和 `ModelSelection::open` 取得主体 PSZ 的读取源、初始动作名与选中动作行的差分表名称。选择中的后续选项仍保留原始字节。主体和初始动作相同的选择可通过 `ModelPlayer::set_options` 更新参数并延续播放。返回 `false` 时会话重新打开播放器，返回错误时保留请求供重试。`host::model::ModelConfig` 解析 `m2config` 类别中的主体及动作表，保留主体别名和空动作字段。主体资源可经 `m2psb` 类别解析，`decode_psz` 按宿主指定的解压字节上限提取 PSB 数据。 模型播放器可以用 `Surface::from_rgba` 将未压缩的 RGBA8 图集转换成与运行时一致的 BGRA8 表面。
+角色模型由 `set_model_services` 注册的宿主负责。会话已绑定资源服务时，`ModelServices::open_with_resources` 同时接收 FES 模型选择的原始字节和会话的资源解析器，可沿用同一归档、补丁和散装资源查找规则。自行管理资源的宿主可实现 `ModelServices::open`。 宿主可用 `ModelSelection::parse` 和 `ModelSelection::open` 取得主体 PSZ 的读取源、初始动作名与选中动作行的差分表名称。选择中的后续选项仍保留原始字节。同一配置、主体和初始动作的选择由 `ModelPlayer::set_selection_options` 更新参数并延续播放。FES 传入启用过渡的标志，普通脚本传入调用值。回调返回 `false` 时会话重新打开播放器。`host::model::ModelConfig` 解析 `m2config` 类别中的主体及动作表，保留主体别名和空动作字段。主体资源可经 `m2psb` 类别解析，`decode_psz` 按宿主指定的解压字节上限提取 PSB 数据。 模型播放器可以用 `Surface::from_rgba` 将未压缩的 RGBA8 图集转换成与运行时一致的 BGRA8 表面。
 
 FES 的 `m2body` 指令通过 `ModelPlayer::set_body_options` 交给当前播放器。每次更新在取帧前最多提交一组主体选项，多次修改时提交最后一组。模型选择更新后，运行库从 `ModelPlayer::default_body_options` 读取并缓存默认值，直到脚本显式覆盖。显式参数按 ASCII 大小写无关比较，省略参数会重发当前缓存值。宿主返回错误时保留待提交值。`m2enable_eff` 通过 `ModelPlayer::set_effects_mode` 提交模型平面的效果值。默认值为 `1`，显式设置会保留完整 DWORD，并在播放器替换后重新应用。
 
@@ -120,6 +120,8 @@ FES 的 `m2body` 指令通过 `ModelPlayer::set_body_options` 交给当前播放
 接受 `S`、`V` 或处理 `T`、`M` 后，播放器须先返回新的 `F` 帧才能再次使用 `R`。`T` 的 `[100, 100, 100]` 表示恢复中性色调。
 
 示例的模型设置在会话内共享。设置页可以在尚未打开模型时读写。示例默认启用动作、差分效果、惯性效果、眨眼和口型，默认关闭淡变和 `interleave`。各组的默认惯性级别为 100，默认启用惯性。设置键使用 `ModelSetting` 的编号，组名沿用脚本编码。支持 `0x20` 的播放器在打开时收到当前设置，后续变更和效果刷新会在下一次播放器操作前送达。效果刷新可以重新提交相同设置。每次提交都重新应用会话效果，并保留当前模型的覆盖值。`V` 仅在脚本请求重建后发送。
+
+模型差分表的曲线由播放器解释。2.6.1.92 的 `#chain` 将 `fade` 解析为曲线 5。`#pattern_shift` 使用其自身的曲线列，未指定或无法识别的名称使用曲线 0，第四列的整数时长仍然有效。
 
 示例通过同一资源服务展开差分表 `#include` 段，按 `m2config` 类别查找被引用的文件，并将内容按顺序交给播放器。每张表及其引用的读取总量限制为 4 MiB。缺失的引用、循环引用及超过深度限制的引用会返回诊断。单个 PSZ 限制为 128 MiB，返回帧限制为 64 MiB。播放器应刷新每条回应。释放模型时示例终止并回收对应进程。
 
