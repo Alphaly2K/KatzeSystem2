@@ -122,12 +122,10 @@ impl SoundState {
                 self.output_replace(alternate as usize);
             }
         }
-        load_metadata(
-            services,
-            name,
-            &mut self.channels[physical as usize],
-            model_services,
-        )
+        let sound = &mut self.channels[physical as usize];
+        self.lip_track_revision = self.lip_track_revision.wrapping_add(1);
+        sound.lip_track_revision = self.lip_track_revision;
+        load_metadata(services, name, sound, model_services)
     }
 }
 

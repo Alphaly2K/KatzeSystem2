@@ -714,7 +714,7 @@ static KatzeStatus update_actor_lip_sync(uint64_t context, uint64_t token, uint3
         ++host->model_voice_updates;
         host->model_voice_nonzero += levels[0] != 0;
     } else {
-        assert(!levels && !count && (host->model_voice_updates > 0 || host->model_voice_tracks == 2));
+        assert(!levels && !count && (host->model_voice_updates > 0 || host->model_voice_tracks == 4));
         ++host->model_voice_stops;
     }
     return KATZE_OK;
@@ -785,13 +785,15 @@ static KatzeStatus set_actor_color_filter(uint64_t context, uint64_t token, uint
 static KatzeStatus start_actor_lip_track(uint64_t context, uint64_t token, uint32_t kind,
                                          KatzeBytes data, uint32_t started_ms) {
     Host *host = host_of(context);
-    assert(token == 17 && started_ms == 17 && host->model_authored_voice);
-    if (host->model_voice_tracks++ == 0) {
+    size_t call = host->model_voice_tracks++;
+    assert(token == 17 && call < 4 && started_ms == (call < 2 ? 17u : 22u));
+    assert(host->model_authored_voice);
+    if (call % 2 == 0) {
         assert(kind == KATZE_LIP_PATTERN && data.len == 52 && !memcmp(data.data, "LPD", 4));
         return KATZE_ABSENT;
     }
     const uint8_t expected[] = {30, 0, 0, 0, 45, 0, 0, 0, 65, 0, 0, 0};
-    assert(host->model_voice_tracks == 2 && kind == KATZE_LIP_LEVEL);
+    assert(kind == KATZE_LIP_LEVEL);
     assert(data.len == sizeof(expected) && !memcmp(data.data, expected, sizeof(expected)));
     return KATZE_OK;
 }
@@ -1587,14 +1589,14 @@ int main(int argc, char *argv[]) {
             const size_t presented = actor.model_presented;
             must(api->present(actor.session));
             assert(actor.model_presented == presented + 1);
-            if (tick <= 2) {
-                must(api->mix_stereo(actor.session, 44100, voice_pcm, tick == 1 ? 64 : 2048));
+            if (tick <= 3) {
+                must(api->mix_stereo(actor.session, 44100, voice_pcm, tick < 3 ? 64 : 2048));
             }
         }
         assert(actor.model_voice_stops == 1);
-        assert(actor.model_voice_tracks == (authored ? 2u : 0u));
-        assert(actor.model_voice_updates == (authored ? 0u : 2u));
-        assert(actor.model_voice_nonzero == (authored ? 0u : 1u));
+        assert(actor.model_voice_tracks == (authored ? 4u : 0u));
+        assert(actor.model_voice_updates == (authored ? 0u : 3u));
+        assert((actor.model_voice_nonzero != 0) == !authored);
         assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 34 && actor.model_pending_checks == 7);
         must(api->destroy(actor.session));
         assert(actor.model_closed == 1 && actor.opened == actor.closed);

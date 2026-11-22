@@ -14,6 +14,7 @@ pub struct SoundState {
     pub(super) movies: BTreeMap<u32, crate::movie::AudioOutput>,
     pub(super) decode_mode: crate::host::media::DecodeMode,
     pub(super) sources: super::source::Cache,
+    pub(super) lip_track_revision: u64,
 }
 
 pub(super) struct GroupRange {
@@ -32,6 +33,7 @@ impl Default for SoundState {
             movies: BTreeMap::new(),
             decode_mode: crate::host::media::DecodeMode::Threaded,
             sources: super::source::Cache::default(),
+            lip_track_revision: 0,
         }
     }
 }

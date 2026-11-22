@@ -146,7 +146,9 @@ ordinary_model = b"".join([
     native(918, 4, 3),
     native(924, 4, 1, 5),
     native(931, 4, 20),
-    *(native(909, 4) + instruction(0x26, 40) + native(65) for _ in range(5)),
+    native(909, 4), instruction(0x26, 40), native(65),
+    native(935, 5, 0, 184, 1, 0), native(161, 5, 100), native(157, 5, 1),
+    *(native(909, 4) + instruction(0x26, 40) + native(65) for _ in range(4)),
     instruction(0x3B),
 ])
 (root / "model-ordinary.kcs").write_bytes(kcs(ordinary_model, [

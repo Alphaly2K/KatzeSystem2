@@ -10,7 +10,7 @@ use crate::{
 pub(super) struct VoiceBinding {
     channel: Option<u32>,
     active: bool,
-    authored: Option<bool>,
+    authored: Option<(u64, bool)>,
 }
 
 impl VoiceBinding {
@@ -52,12 +52,17 @@ impl VoiceBinding {
         if let Some(channel) = self.channel {
             let target = sound_task(sender, host)?;
             if sound_command(host, sender, target, 186, [channel, 0, 0], None)? != 0 {
-                let authored = match self.authored {
-                    Some(authored) => authored,
-                    None => {
+                let revision = lip_track_revision(host, sender, target, channel)?;
+                let authored = match (revision, self.authored) {
+                    (Some(current), Some((previous, accepted))) if current == previous => accepted,
+                    (Some(current), _) => {
                         let accepted = start_lip_track(host, sender, target, channel, player)?;
-                        self.authored = Some(accepted);
+                        self.authored = Some((current, accepted));
                         accepted
+                    }
+                    (None, _) => {
+                        self.authored = None;
+                        false
                     }
                 };
                 if authored {
@@ -86,6 +91,30 @@ impl VoiceBinding {
     }
 }
 
+fn lip_track_revision(
+    host: &mut dyn Host,
+    sender: u32,
+    target: u32,
+    channel: u32,
+) -> Result<Option<u64>> {
+    let mut revision = [0; 8];
+    let mut available = 0;
+    host.dispatch_task_command(
+        Command {
+            target,
+            sender,
+            code: 223,
+            data: [channel, 0, 0],
+        },
+        &mut CommandBuffers {
+            data0: Some(&mut revision),
+            ..Default::default()
+        },
+        &mut available,
+    )?;
+    Ok((available != 0).then_some(u64::from_le_bytes(revision)))
+}
+
 fn start_lip_track(
     host: &mut dyn Host,
     sender: u32,
@@ -94,9 +123,6 @@ fn start_lip_track(
     player: &mut dyn ModelPlayer,
 ) -> Result<bool> {
     let arguments = [channel, 0, 0];
-    if sound_command(host, sender, target, 223, arguments, None)? == 0 {
-        return Ok(false);
-    }
     for (code, kind) in [(221, LipSyncTrack::Pattern), (222, LipSyncTrack::Level)] {
         let len = sound_command(host, sender, target, code, arguments, None)? as usize;
         if len == 0 || len > crate::read::MAX_BYTES {

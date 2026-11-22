@@ -283,6 +283,12 @@ impl TaskObject for SoundObject {
                     if command.code == 223 {
                         *output =
                             u32::from(sound.lip_patterns.is_some() || sound.lip_levels.is_some());
+                        // A model can distinguish successive voices on this channel.
+                        if let Some(revision) =
+                            buffers.data0.as_deref_mut().and_then(|b| b.get_mut(..8))
+                        {
+                            revision.copy_from_slice(&sound.lip_track_revision.to_le_bytes());
+                        }
                     } else {
                         let data = if command.code == 221 {
                             &sound.lip_patterns

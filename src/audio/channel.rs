@@ -16,6 +16,7 @@ pub struct SoundChannel {
     pub(super) authored_signal: Option<super::signal::AuthoredSignal>,
     pub(super) lip_patterns: Option<Arc<[u8]>>,
     pub(super) lip_levels: Option<Arc<[u8]>>,
+    pub(super) lip_track_revision: u64,
     pub(super) file: Vec<u8>,
     pub(super) tags: std::collections::BTreeMap<Vec<u8>, u32>,
     pub(super) source: Option<Source>,
@@ -48,6 +49,7 @@ impl Default for SoundChannel {
             authored_signal: None,
             lip_patterns: None,
             lip_levels: None,
+            lip_track_revision: 0,
             file: Vec::new(),
             tags: Default::default(),
             source: None,
@@ -208,6 +210,7 @@ impl SoundChannel {
         self.authored_signal = None;
         self.lip_patterns = None;
         self.lip_levels = None;
+        self.lip_track_revision = 0;
     }
 
     pub(super) fn unload(&mut self) {
