@@ -228,6 +228,7 @@ pub struct Api {
     set_window_state: unsafe extern "C" fn(Handle, *const window::State) -> Status,
     text_entry: unsafe extern "C" fn(Handle, *mut u64, *mut u8, usize, *mut usize) -> Status,
     complete_text_entry: unsafe extern "C" fn(Handle, u64, *const Bytes, *mut u32) -> Status,
+    window_preferences: unsafe extern "C" fn(Handle, *mut window::Preferences) -> Status,
 }
 
 static API: Api = Api {
@@ -243,6 +244,7 @@ static API: Api = Api {
     set_window_state,
     text_entry,
     complete_text_entry,
+    window_preferences,
 };
 
 /// Query the table for the requested ABI version and table size.
@@ -380,16 +382,26 @@ unsafe extern "C" fn mix_stereo(handle: Handle, rate: u32, out: *mut f32, frames
     })
 }
 
+unsafe extern "C" fn window_preferences(handle: Handle, out: *mut window::Preferences) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        check_span(out, 1)?;
+        let preferences = worker::call(handle, |session| session.window_preferences())?;
+        unsafe { out.write(preferences) };
+        Ok(())
+    })
+}
+
 unsafe extern "C" fn set_window_state(handle: Handle, state: *const window::State) -> Status {
     boundary(|| {
         worker::check_caller()?;
-        let (content, mode) = if state.is_null() {
-            (None, None)
+        let (content, mode, fullscreen) = if state.is_null() {
+            (None, None, None)
         } else {
             unsafe { read_info(state)? }.decode()?
         };
         worker::call(handle, move |session| {
-            session.set_window_state(content, mode);
+            session.set_window_state(content, mode, fullscreen);
             Ok(())
         })
     })

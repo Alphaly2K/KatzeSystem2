@@ -502,13 +502,20 @@ typedef struct KatzeCreateInfo {
     const KatzeExportHost *export_host;
 } KatzeCreateInfo;
 
-enum { KATZE_WINDOW_CONTENT = 1, KATZE_WINDOW_MODE = 2 };
+enum { KATZE_WINDOW_CONTENT = 1, KATZE_WINDOW_MODE = 2, KATZE_WINDOW_FULLSCREEN = 4 };
 typedef struct KatzeWindowState {
     uint32_t struct_size; /* sizeof(KatzeWindowState) */
     uint32_t flags; /* Present fields, using KATZE_WINDOW_* bits. */
     int32_t content_rect[4]; /* Left, top, right, bottom in window client coordinates. */
     uint32_t mode; /* Raw script window mode, independent of fullscreen preferences. */
+    uint32_t fullscreen; /* Report the host mode when KATZE_WINDOW_FULLSCREEN is set. */
 } KatzeWindowState;
+
+typedef struct KatzeWindowPreferences {
+    uint32_t window_size[2]; /* Preferred client size, width then height. */
+    uint32_t fullscreen_size[2]; /* Preferred display size, width then height. */
+    uint32_t fullscreen; /* Nonzero for configured or reported fullscreen. */
+} KatzeWindowPreferences;
 
 typedef struct KatzeSessionInfo {
     uint32_t width;
@@ -549,7 +556,8 @@ typedef struct KatzeApi {
     KatzeStatus (*mix_stereo)(KatzeSession, uint32_t sample_rate, float *output, size_t frames);
     /* Apply current window state before the next step. A missing
      * rectangle uses the logical surface. A missing mode leaves iswindow
-     * unavailable. NULL clears both fields. */
+     * unavailable. NULL clears both fields. A missing fullscreen flag keeps
+     * the existing fullscreen setting. */
     KatzeStatus (*set_window_state)(KatzeSession, const KatzeWindowState *);
     /* Returns the pending request ID and initial UTF-8 text without
      * a terminator. A zero ID means no request. On E_BUFFER, retry with the
@@ -561,6 +569,8 @@ typedef struct KatzeApi {
      * accepted set to zero. IDs are local to their sessions. */
     KatzeStatus (*complete_text_entry)(KatzeSession, uint64_t request, const KatzeBytes *text,
                                        uint32_t *accepted);
+    /* Read display preferences. session_info reports the logical surface size. */
+    KatzeStatus (*window_preferences)(KatzeSession, KatzeWindowPreferences *out);
 } KatzeApi;
 
 typedef KatzeStatus (*KatzeGetApi)(uint32_t abi_version, uint32_t table_size, const KatzeApi **out);

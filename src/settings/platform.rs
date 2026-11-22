@@ -176,13 +176,31 @@ impl PlatformSettings {
     pub fn apply_user_xml(
         &mut self,
         input: &[u8],
+        supports_fullscreen: impl FnMut([u32; 2]) -> bool,
+    ) -> Result<()> {
+        self.apply_user_xml_with_fullscreen_default(input, None, supports_fullscreen)
+    }
+
+    pub(crate) fn apply_user_preferences_xml(&mut self, input: &[u8]) -> Result<()> {
+        self.apply_user_xml_with_fullscreen_default(input, Some(self.fullscreen_size), |size| {
+            size.into_iter()
+                .all(|axis| (1..=u32::from(u16::MAX)).contains(&axis))
+        })
+    }
+
+    fn apply_user_xml_with_fullscreen_default(
+        &mut self,
+        input: &[u8],
+        default_fullscreen: Option<[u16; 2]>,
         mut supports_fullscreen: impl FnMut([u32; 2]) -> bool,
     ) -> Result<()> {
         let xml = XmlDocument::parse(input)?;
         for (axis, value) in ["width", "height"].into_iter().zip(&mut self.window_size) {
             *value = xml.integer(format!("WINDOW/{axis}").as_bytes(), u32::from(*value))? as u16;
         }
-        let mut candidate = self.window_size.map(u32::from);
+        let mut candidate = default_fullscreen
+            .unwrap_or(self.window_size)
+            .map(u32::from);
         for (axis, value) in ["full_width", "full_height"]
             .into_iter()
             .zip(&mut candidate)

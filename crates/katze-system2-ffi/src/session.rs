@@ -190,9 +190,24 @@ pub(super) struct Session {
 }
 
 impl Session {
-    pub(super) fn set_window_state(&mut self, content: Option<Rect>, mode: Option<u32>) {
+    pub(super) fn window_preferences(&self) -> FfiResult<window::Preferences> {
+        self.game
+            .window_preferences()
+            .map(window::Preferences::from)
+            .ok_or_else(Failure::internal)
+    }
+
+    pub(super) fn set_window_state(
+        &mut self,
+        content: Option<Rect>,
+        mode: Option<u32>,
+        fullscreen: Option<bool>,
+    ) {
         self.game.set_window_content_rect(content);
         self.game.set_windowed_mode(mode);
+        if let Some(fullscreen) = fullscreen {
+            self.game.report_fullscreen(fullscreen);
+        }
     }
 
     pub(super) fn step(&mut self, time: FrameTime) -> FfiResult<u32> {

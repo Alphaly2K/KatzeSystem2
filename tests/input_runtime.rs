@@ -1117,7 +1117,7 @@ fn public_session_uses_host_resources_and_delivers_frame_and_pcm()
     assert_eq!(logical_size, [64, 48]);
     let prefs = game.window_preferences().unwrap();
     assert_eq!(prefs.window_size, [256, 192]);
-    assert_eq!(prefs.fullscreen_size, [64, 48]);
+    assert_eq!(prefs.fullscreen_size, [160, 48]);
     assert!(prefs.fullscreen);
     let initial: Vec<_> = "initial".encode_utf16().collect();
     assert_eq!(game.image_import_directory(), Some(initial.as_slice()));

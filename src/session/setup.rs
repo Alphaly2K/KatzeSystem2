@@ -65,7 +65,7 @@ impl GameSetup {
             return Err(Error::new(0, "启动配置的逻辑尺寸必须非零"));
         }
         if let Some(bytes) = user_settings {
-            platform.apply_user_xml(bytes, |_| false)?;
+            platform.apply_user_preferences_xml(bytes)?;
         }
         self.0
             .configure_startup(startup, game_defaults, user_settings)?;

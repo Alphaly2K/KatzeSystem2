@@ -1238,6 +1238,7 @@ int main(int argc, char *argv[]) {
         .struct_size = sizeof(create), .host = &services, .entry = BYTES("main"),
         .startup_xml = BYTES("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
                              "<document><SCREEN><width>64</width><height>48</height>"
+                             "<full_width>128</full_width><full_height>96</full_height>"
                              "</SCREEN><INT><int00><name>kcs</name><ext>kcs</ext>"
                              "</int00><int01><name>tag</name><ext>tag</ext></int01>"
                              "<int02><name>movie</name><ext>movie</ext></int02>"
@@ -1454,11 +1455,33 @@ int main(int argc, char *argv[]) {
         .menu_item = menu_item,
     };
     window_create.window = &window_host;
+    static const KatzeBytes saved_window = BYTES("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<document><WINDOW><width>320</width><height>240</height>"
+        "<full_width>192</full_width><fullscreen>1</fullscreen></WINDOW></document>");
+    window_create.user_settings_xml = saved_window;
     must(api->create(&window_create, &window.session));
+    KatzeWindowPreferences preferences;
+    must(api->window_preferences(window.session, &preferences));
+    assert(preferences.fullscreen == 1);
+    assert(preferences.window_size[0] == 320 && preferences.window_size[1] == 240);
+    assert(preferences.fullscreen_size[0] == 192 && preferences.fullscreen_size[1] == 96);
+    must(api->session_info(window.session, &info));
+    assert(info.width == 64 && info.height == 48);
+    const KatzeWindowState windowed = {
+        .struct_size = sizeof(windowed), .flags = KATZE_WINDOW_FULLSCREEN, .fullscreen = 0,
+    };
+    must(api->set_window_state(window.session, &windowed));
+    must(api->window_preferences(window.session, &preferences));
+    assert(preferences.fullscreen == 0);
+    must(api->set_window_state(window.session, NULL));
+    must(api->window_preferences(window.session, &preferences));
+    assert(preferences.fullscreen == 0);
     uint32_t flags;
     KatzeFrameTime time = {1, 1, 17};
     must(api->step(window.session, &time, &flags));
     assert(flags == 0 && window.fullscreen_toggles == 1 && window.minimize_calls == 1);
+    must(api->window_preferences(window.session, &preferences));
+    assert(preferences.fullscreen == 1);
     assert(window.close_confirmations == 1);
     assert(window.property_requests == 1 && window.menu_rebuilds == 1 && window.menu_items == 2);
     time = (KatzeFrameTime){2, 1, 34};
