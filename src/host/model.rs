@@ -100,6 +100,13 @@ pub enum LipSyncTrack {
 }
 
 pub trait ModelPlayer {
+    /// Override one named inertia group. A nonzero mode suppresses that group.
+    /// A changed mode clears its accumulated motion. `None` restores all groups
+    /// to mode zero, leaving the session's inertia settings in effect.
+    fn set_inertia_group(&mut self, _group: Option<&[u8]>, _mode: u32) -> Result<()> {
+        Ok(())
+    }
+
     /// Select a named waiting motion in the script encoding. `None` stops it.
     fn set_waiting_motion(&mut self, _name: Option<&[u8]>) -> Result<()> {
         Ok(())

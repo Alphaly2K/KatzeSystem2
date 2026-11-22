@@ -363,6 +363,11 @@ typedef struct KatzeModelHost {
                                     uint32_t mode);
     /* A NULL name.data stops the waiting motion. Names use the script encoding. */
     KatzeStatus (*set_waiting_motion)(uint64_t context, uint64_t token, KatzeBytes name);
+    /* Suppress the named inertia group with a nonzero mode. A changed mode
+     * clears its accumulated motion. NULL group.data restores mode zero to
+     * all groups. Group names use the script encoding. */
+    KatzeStatus (*set_inertia_group)(uint64_t context, uint64_t token, KatzeBytes group,
+                                     uint32_t mode);
 } KatzeModelHost;
 
 /* toggle_fullscreen, minimize and confirm_close are required. Write the

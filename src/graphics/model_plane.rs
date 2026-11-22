@@ -25,6 +25,8 @@ pub(crate) const SET_DIFFERENCES: u32 = 542;
 pub(crate) const GET_DIFFERENCES: u32 = 543;
 pub(crate) const SET_FILTER: u32 = 544;
 pub(crate) const SET_TONE: u32 = 545;
+pub(crate) const SET_INERTIA_GROUP: u32 = 547;
+pub(crate) const RESET_INERTIA_GROUPS: u32 = 548;
 pub(crate) const BIND_VOICE: u32 = 549;
 pub(crate) const SET_BLINK_MODE: u32 = 550;
 pub(crate) const SET_LIP_MODE: u32 = 551;
@@ -288,6 +290,22 @@ impl TaskObject for ModelPlane {
                     .and_then(|drawables| drawables.entries.get_mut(&self.plane.id()))
                 {
                     drawable.model_tone = (tone != [100; 3]).then_some(tone);
+                }
+            }
+            SET_INERTIA_GROUP | RESET_INERTIA_GROUPS => {
+                if let Some(player) = &mut self.player {
+                    let group = if command.code == SET_INERTIA_GROUP {
+                        Some(
+                            buffers
+                                .data0
+                                .as_deref()
+                                .map(crate::resource::terminated)
+                                .ok_or_else(|| Error::new(0, "缺少模型惯性组名称"))?,
+                        )
+                    } else {
+                        None
+                    };
+                    player.set_inertia_group(group, command.data[1])?;
                 }
             }
             BIND_VOICE => {

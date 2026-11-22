@@ -36,6 +36,7 @@ const LIP_SYNC: u16 = 512;
 const LIP_TRACK: u16 = 1024;
 const FEATURE_MODE: u16 = 2048;
 const WAITING_MOTION: u16 = 4096;
+const INERTIA_GROUP: u16 = 8192;
 
 #[derive(Default)]
 struct Configuration {
@@ -274,6 +275,20 @@ impl Player {
 }
 
 impl ModelPlayer for Player {
+    fn set_inertia_group(&mut self, group: Option<&[u8]>, mode: u32) -> Result<()> {
+        self.sync_configuration()?;
+        if self.capabilities & INERTIA_GROUP != 0 {
+            self.write_words(b'I', &[u32::from(group.is_some()), mode])?;
+            if let Some(group) = group {
+                write_field(&mut self.input, group).map_err(host_error)?;
+            }
+            if !self.accepted()? {
+                return Err(Error::new(0, "Model host rejected inertia group override"));
+            }
+        }
+        Ok(())
+    }
+
     fn set_waiting_motion(&mut self, name: Option<&[u8]>) -> Result<()> {
         self.sync_configuration()?;
         if self.capabilities & WAITING_MOTION != 0 {

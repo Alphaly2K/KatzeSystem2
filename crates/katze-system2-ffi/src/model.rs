@@ -78,6 +78,7 @@ pub struct ModelHostCallbacks {
     start_lip_track: Option<unsafe extern "C" fn(u64, u64, u32, Bytes, u32) -> Status>,
     set_feature_mode: Option<unsafe extern "C" fn(u64, u64, u32, u32) -> Status>,
     set_waiting_motion: Option<unsafe extern "C" fn(u64, u64, Bytes) -> Status>,
+    set_inertia_group: Option<unsafe extern "C" fn(u64, u64, Bytes, u32) -> Status>,
 }
 
 #[derive(Clone, Copy)]
@@ -204,6 +205,16 @@ struct Player {
 }
 
 impl ModelPlayer for Player {
+    fn set_inertia_group(&mut self, group: Option<&[u8]>, mode: u32) -> Result<()> {
+        let callbacks = self.services.callbacks;
+        if let Some(callback) = callbacks.set_inertia_group {
+            let group = group.map(Bytes::of).unwrap_or_default();
+            let status = unsafe { callback(callbacks.context, self.token, group, mode) };
+            available(status, "set model inertia group")?;
+        }
+        Ok(())
+    }
+
     fn set_waiting_motion(&mut self, name: Option<&[u8]>) -> Result<()> {
         let callbacks = self.services.callbacks;
         if let Some(callback) = callbacks.set_waiting_motion {

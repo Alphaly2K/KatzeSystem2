@@ -3,9 +3,10 @@ use crate::{
     Error, Result,
     graphics::model_plane::{
         ACTION_ACTIVE, ADVANCE_ACTION, ATTRIBUTE, BIND_VOICE, BUSY, CLEAR_ACTIONS, CLEAR_EFFECTS,
-        GET_DIFFERENCES, LOAD, SCALE_DIFFERENCE_SPEED, SCALE_DIFFERENCE_VALUE, SET_BLINK_MODE,
-        SET_DIFFERENCES, SET_EFFECTS_MODE, SET_FILTER, SET_LIP_MODE, SET_TONE, SET_WAITING_MOTION,
-        START_ACTION, STOP_WAITING_MOTION,
+        GET_DIFFERENCES, LOAD, RESET_INERTIA_GROUPS, SCALE_DIFFERENCE_SPEED,
+        SCALE_DIFFERENCE_VALUE, SET_BLINK_MODE, SET_DIFFERENCES, SET_EFFECTS_MODE, SET_FILTER,
+        SET_INERTIA_GROUP, SET_LIP_MODE, SET_TONE, SET_WAITING_MOTION, START_ACTION,
+        STOP_WAITING_MOTION,
     },
     host::model::MAX_CURRENT_DIFFERENCES_BYTES,
     kcs::{Host, Interpreter, NativeReturn, format_string},
@@ -127,6 +128,23 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                 )?;
                 Ok(NativeReturn::Continue)
             }
+            920 if arguments.len() == 12 => {
+                let mut group = format_string(vm, read::u32_at(arguments, 4)?, 0)?;
+                let mode = read::u32_at(arguments, 8)?;
+                self.set_model_inertia_group(target, &mut group, mode)?;
+                Ok(NativeReturn::Continue)
+            }
+            921 if arguments.len() == 8 => {
+                let handle = read::u32_at(arguments, 4)?;
+                if handle != 0 {
+                    let groups = self.host.integer_map(handle)?.clone();
+                    self.command_target(target, RESET_INERTIA_GROUPS, [0; 3])?;
+                    for (mut group, mode) in groups {
+                        self.set_model_inertia_group(target, &mut group, mode)?;
+                    }
+                }
+                Ok(NativeReturn::Continue)
+            }
             924 if arguments.len() == 12 => {
                 let enabled = read::u32_at(arguments, 4)?;
                 let channel = read::u32_at(arguments, 8)?;
@@ -207,6 +225,19 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
             }
             _ => Err(Error::new(vm.pc, "KCS native 参数字节数不匹配")),
         }
+    }
+
+    fn set_model_inertia_group(&mut self, target: u32, group: &mut [u8], mode: u32) -> Result<()> {
+        self.command_target_with_buffers(
+            target,
+            SET_INERTIA_GROUP,
+            [0, mode, 0],
+            &mut CommandBuffers {
+                data0: Some(group),
+                ..Default::default()
+            },
+        )?;
+        Ok(())
     }
 
     fn model_difference_scale(
