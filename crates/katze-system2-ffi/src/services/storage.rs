@@ -216,6 +216,10 @@ impl ResourceServices for Resources {
         self.archive.resolve_file(category, name)
     }
 
+    fn resolve_utf16(&mut self, category: &[u8], name: &[u16]) -> Result<Vec<u16>> {
+        self.archive.resolve_utf16(category, name)
+    }
+
     fn resolve_slot(&mut self, slot: u32, name: &[u8]) -> Result<Vec<u8>> {
         self.archive.resolve_slot(slot, name)
     }

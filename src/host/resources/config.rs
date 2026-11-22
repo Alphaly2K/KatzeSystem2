@@ -75,6 +75,45 @@ impl ArchiveConfig {
         self.entries[index].category.resolve(name)
     }
 
+    /// 使用启动配置补全 UTF-16 路径，保留原始名称的代码单元。
+    pub fn resolve_utf16(&self, category: &[u8], name: &[u16]) -> Result<Vec<u16>> {
+        fn xml_field(bytes: &[u8]) -> Result<&str> {
+            std::str::from_utf8(terminated(bytes))
+                .map_err(|_| Error::new(0, "资源类别字段包含无效 UTF-8"))
+        }
+
+        const MAX_UNITS: usize = read::MAX_BYTES / size_of::<u16>();
+        let name = name.split(|&unit| unit == 0).next().unwrap_or_default();
+        if name.len() > MAX_UNITS {
+            return Err(Error::new(0, "资源名称过长"));
+        }
+        if name
+            .iter()
+            .rposition(|&unit| unit == u16::from(b'/') || unit == u16::from(b'\\'))
+            .is_some_and(|index| index != 0)
+        {
+            return Ok(name.to_vec());
+        }
+        let index = self
+            .find(category)
+            .ok_or_else(|| Error::new(0, "未注册的资源类别"))?;
+        let category = &self.entries[index].category;
+        let prefix = xml_field(&category.prefix)?;
+        let mut result: Vec<u16> = prefix.encode_utf16().collect();
+        if !result.is_empty() {
+            result.push(u16::from(b'/'));
+        }
+        result.extend_from_slice(name);
+        if !name.contains(&u16::from(b'.')) {
+            result.push(u16::from(b'.'));
+            result.extend(xml_field(&category.extension)?.encode_utf16());
+        }
+        if result.len() > MAX_UNITS {
+            return Err(Error::new(0, "资源名称过长"));
+        }
+        Ok(result)
+    }
+
     /// 按类别的散装目录和扩展名补全相对文件路径；带目录的名称直接返回。
     pub fn resolve_file(&self, category: &[u8], name: &[u8]) -> Result<Vec<u8>> {
         let name = terminated(name);

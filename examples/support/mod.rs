@@ -424,6 +424,10 @@ impl ResourceServices for Router {
         value
     }
 
+    fn resolve_utf16(&mut self, category: &[u8], name: &[u16]) -> Result<Vec<u16>> {
+        self.config.resolve_utf16(category, name)
+    }
+
     fn resolve_slot(&mut self, slot: u32, name: &[u8]) -> Result<Vec<u8>> {
         self.config.resolve_slot(slot, name)
     }
@@ -663,12 +667,11 @@ pub fn prepare_game(
     runtime.set_script_settings(configuration_files.read_script_settings()?);
     runtime.set_folder_paths(configuration_files.folders.clone());
     let user_settings = configuration_files.read(ConfigurationFile::Main)?;
-    let sound_name = String::from_utf16(&configuration_files.sound_name)?;
-    let sound_definition = if sound_name.is_empty() {
+    let sound_definition = if configuration_files.sound_name.is_empty() {
         None
     } else {
-        let name = router.resolve(b"config", sound_name.as_bytes())?;
-        router.read(&name, ResourceMode::LooseFirst)?
+        let name = router.resolve_utf16(b"config", &configuration_files.sound_name)?;
+        router.read_utf16(&name, ResourceMode::LooseFirst)?
     };
     let sound_user_settings = if sound_definition.is_some() {
         configuration_files.read(ConfigurationFile::Sound)?

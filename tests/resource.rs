@@ -106,6 +106,25 @@ fn archive_config_merges_paths_and_resolves_labels_using_archive_prefixes() {
 }
 
 #[test]
+fn archive_config_preserves_unicode_paths_through_wide_resolution() {
+    let config = ArchiveConfig::from_xml(&config_xml(
+        "<INT><int00><name>config</name><int>目录🚀</int><ext>xml</ext></int00></INT>",
+    ))
+    .unwrap();
+    let units = |text: &str| text.encode_utf16().collect::<Vec<_>>();
+    for (category, name, expected) in [
+        (b"CONFIG".as_slice(), "設定🔖\0ignored", "目录🚀/設定🔖.xml"),
+        (b"config", "設定🔖.cfg", "目录🚀/設定🔖.cfg"),
+        (b"unknown", "资料\\設定🔖", "资料\\設定🔖"),
+    ] {
+        assert_eq!(
+            config.resolve_utf16(category, &units(name)).unwrap(),
+            units(expected)
+        );
+    }
+}
+
+#[test]
 fn archive_config_retains_literal_entities_direct_text_and_numeric_prefixes() {
     let config = ArchiveConfig::from_xml(&config_xml(
         "<INT><int00><name>mot</name><int>a&amp;b</int><ext>kcs</ext>
