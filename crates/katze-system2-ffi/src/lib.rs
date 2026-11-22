@@ -237,6 +237,7 @@ pub struct Api {
     complete_text_entry: unsafe extern "C" fn(Handle, u64, *const Bytes, *mut u32) -> Status,
     window_preferences: unsafe extern "C" fn(Handle, *mut window::Preferences) -> Status,
     set_input_bindings: unsafe extern "C" fn(Handle, *const KeyBinding, usize) -> Status,
+    uses_image_cursor: unsafe extern "C" fn(Handle, *mut u32) -> Status,
 }
 
 static API: Api = Api {
@@ -254,6 +255,7 @@ static API: Api = Api {
     complete_text_entry,
     window_preferences,
     set_input_bindings,
+    uses_image_cursor,
 };
 
 /// Query the table for the requested ABI version and table size.
@@ -433,6 +435,16 @@ unsafe extern "C" fn set_input_bindings(
             session.set_input_bindings(bindings);
             Ok(())
         })
+    })
+}
+
+unsafe extern "C" fn uses_image_cursor(handle: Handle, out: *mut u32) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        check_span(out, 1)?;
+        let enabled = worker::call(handle, |session| Ok(session.uses_image_cursor()))?;
+        unsafe { out.write(u32::from(enabled)) };
+        Ok(())
     })
 }
 

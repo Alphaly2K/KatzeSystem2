@@ -94,10 +94,20 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
         ++host->save_reads;
         return KATZE_OK;
     }
-    if (request->kind != KATZE_OPEN_RESOURCE || request->name.encoding != KATZE_NAME_BYTES)
-        return KATZE_ABSENT;
+    if (request->kind != KATZE_OPEN_RESOURCE) return KATZE_ABSENT;
     const char *name = NULL;
-    if (name_is(request->name.bytes, "main.kcs")) {
+    if (request->name.encoding == KATZE_NAME_UTF16) {
+        static const uint16_t cursor[] = { 'c', 'u', 'r', 's', 'o', 'r', '.', 'h', 'g', '2' };
+        if (request->name.bytes.len != sizeof(cursor) ||
+            memcmp(request->name.bytes.data, cursor, sizeof(cursor))) return KATZE_ABSENT;
+        assert(request->mode == KATZE_LOOSE_FIRST);
+        name = "cursor.hg2";
+    } else if (request->name.encoding != KATZE_NAME_BYTES) {
+        return KATZE_ABSENT;
+    } else if (name_is(request->name.bytes, "cursor.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "cursor.kcs";
+    } else if (name_is(request->name.bytes, "main.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
         name = "main.kcs";
     } else if (name_is(request->name.bytes, "movie.kcs")) {
@@ -1506,6 +1516,31 @@ int main(int argc, char *argv[]) {
         must(api->destroy(actor.session));
         assert(actor.model_closed == 1 && actor.opened == actor.closed);
     }
+    Host cursor = { .root = argv[2] };
+    KatzeHost cursor_services = services;
+    cursor_services.context = (uint64_t)(uintptr_t)&cursor;
+    KatzeCreateInfo cursor_create = create;
+    static const KatzeBytes cursor_entry = BYTES("cursor");
+    cursor_create.entry = cursor_entry;
+    cursor_create.host = &cursor_services;
+    must(api->create(&cursor_create, &cursor.session));
+    uint32_t image_cursor = UINT32_MAX;
+    must(api->uses_image_cursor(cursor.session, &image_cursor));
+    assert(image_cursor == 0);
+    KatzeFrameTime cursor_time = { 1, 1, 16 };
+    uint32_t cursor_flags;
+    must(api->step(cursor.session, &cursor_time, &cursor_flags));
+    must(api->uses_image_cursor(cursor.session, &image_cursor));
+    assert(image_cursor == 1);
+    for (uint32_t tick = 2; tick <= 4; ++tick) {
+        cursor_time = (KatzeFrameTime){ tick, 1, 16 * tick };
+        must(api->step(cursor.session, &cursor_time, &cursor_flags));
+    }
+    must(api->uses_image_cursor(cursor.session, &image_cursor));
+    assert(image_cursor == 0);
+    must(api->destroy(cursor.session));
+    assert(cursor.opened == 2 && cursor.closed == cursor.opened);
+
     Host window = { .root = argv[2] };
     KatzeHost window_services = services;
     window_services.context = (uint64_t)(uintptr_t)&window;
@@ -1806,6 +1841,6 @@ int main(int argc, char *argv[]) {
     Host text = { .root = argv[2] };
     check_text_entry(&text, create);
     assert(!dlclose(library));
-    puts("C host: version negotiation, thread isolation, saves, file output, directory expansion, archive export, readback, movie, PCM, particles, models, window requests and state, system requests, clipboard, text entry, input bindings, sequence capture and shutdown passed");
+    puts("C host: version negotiation, thread isolation, saves, file output, directory expansion, archive export, readback, movie, PCM, particles, models, image cursor, window requests and state, system requests, clipboard, text entry, input bindings, sequence capture and shutdown passed");
     return 0;
 }

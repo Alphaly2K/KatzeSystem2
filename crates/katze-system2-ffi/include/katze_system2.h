@@ -592,6 +592,9 @@ typedef struct KatzeApi {
     /* Copy 80 key bindings for subsequent configuration saves. The host keeps
      * its input device mapping in sync. */
     KatzeStatus (*set_input_bindings)(KatzeSession, const KatzeKeyBinding *bindings, size_t count);
+    /* Returns one if the game supplies the cursor image inside the canvas.
+     * The host still controls pointer focus and system cursor visibility. */
+    KatzeStatus (*uses_image_cursor)(KatzeSession, uint32_t *out);
 } KatzeApi;
 
 typedef KatzeStatus (*KatzeGetApi)(uint32_t abi_version, uint32_t table_size, const KatzeApi **out);

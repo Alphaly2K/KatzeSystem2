@@ -191,6 +191,10 @@ pub(super) struct Session {
 }
 
 impl Session {
+    pub(super) fn uses_image_cursor(&self) -> bool {
+        self.game.uses_image_cursor()
+    }
+
     pub(super) fn set_input_bindings(&mut self, bindings: [DeviceBinding; 80]) {
         self.game.set_input_bindings(bindings);
     }

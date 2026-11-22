@@ -209,6 +209,22 @@ window_notify = b"".join([
     (64, b"host-operation"), (80, b""), (96, b"host dialog"),
 ]))
 
+cursor = b"".join([
+    native(395, 64, 0, 0),
+    native(71, 32),
+    native(395, 80, 0, 0),
+    instruction(0x3B),
+])
+(root / "cursor.kcs").write_bytes(kcs(cursor, [(64, b"cursor.hg2"), (80, b"")]))
+# A 1x1 black 24-bit pixel. The control stream encodes one zero run of four bytes.
+cursor_pixels = zlib.compress(b"")
+cursor_control = zlib.compress(b"\x08\x01")
+(root / "cursor.hg2").write_bytes(
+    b"HG-2" + words(12, 0x25, 1, 1, 24, 0, 0, len(cursor_pixels), 0,
+                    len(cursor_control), 2, 40, 0, 1, 1, 0, 0, 0, 0, 0, 0)
+    + cursor_pixels + cursor_control
+)
+
 capture = b"".join([
     native(441, 1, 64, 17),
     native(65),
