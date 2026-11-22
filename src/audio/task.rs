@@ -545,7 +545,9 @@ mod tests {
 
     #[test]
     fn alternate_fade_promotes_the_incoming_loop_without_restarting_its_samples() {
-        for detached in [false, true] {
+        for (detached, change_volume) in
+            [(false, false), (false, true), (true, false), (true, true)]
+        {
             let mut sound = SoundState::default();
             let old = Pcm::new(8, 1, vec![8192; 16]).unwrap().into();
             let new = Pcm::new(8, 1, (1..=16).map(|i| -256 * i).collect())
@@ -579,6 +581,7 @@ mod tests {
                 .into_iter()
                 .enumerate()
             {
+                let new = if change_volume && now > 12 { 50 } else { new };
                 sound.update_idle(now, true).unwrap();
                 assert_eq!(sound.channel(2).unwrap().volume(), Some(old));
                 assert_eq!(sound.channel(34).unwrap().volume(), Some(new));
@@ -588,6 +591,9 @@ mod tests {
                     &mut sound,
                     0.25 * old_gain - (frame + 2) as f32 / 128.0 * new_gain,
                 );
+                if change_volume && now == 12 {
+                    sound.set_volume(2, 50);
+                }
             }
             assert_eq!(sound.channel(2).unwrap().file(), b"old");
             assert_eq!(sound.channel(34).unwrap().position_frames(), 5);
@@ -597,7 +603,7 @@ mod tests {
             assert_eq!(sound.channel(2).unwrap().started_tick(), 151);
             assert_eq!(sound.channel(2).unwrap().position_frames(), 5);
             assert!(sound.channel(34).unwrap().pcm().is_none());
-            render(&mut sound, -6.0 / 128.0);
+            render(&mut sound, -6.0 / if change_volume { 256.0 } else { 128.0 });
             sound.set_volume(2, 50);
             render(&mut sound, -7.0 / 256.0);
             assert_eq!(sound.channel(2).unwrap().position_frames(), 7);

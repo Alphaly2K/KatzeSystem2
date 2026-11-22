@@ -325,10 +325,21 @@ impl SoundState {
     pub(super) fn set_volume(&mut self, channel: u32, volume: i32) {
         if let Some(index) = self.property_channel(channel) {
             let sound = &mut self.channels[index];
+            let cancelled_alternate_ramp = index == channel as usize + 32
+                && sound.parameters[0] != 0
+                && sound.ramps.active & 1 != 0;
             sound.ramps.active &= !1;
             sound.requested_volume = volume as f32;
             if sound.source.is_some() {
                 sound.pcm_volume = volume;
+            }
+            if cancelled_alternate_ramp {
+                // The outgoing fade must finish the handoff when the incoming ramp is cancelled.
+                let outgoing = &mut self.channels[channel as usize];
+                outgoing.allocation_flags[0] = 1;
+                if outgoing.ramps.active & 1 == 0 {
+                    outgoing.ramps.remaining[0] = 0.0;
+                }
             }
         }
         self.output_gains();
