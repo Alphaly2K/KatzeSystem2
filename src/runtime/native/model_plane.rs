@@ -2,8 +2,9 @@ use super::{ObjectFactory, ObjectHost};
 use crate::{
     Error, Result,
     graphics::model_plane::{
-        ACTION_ACTIVE, ADVANCE_ACTION, ATTRIBUTE, BUSY, CLEAR_ACTIONS, GET_DIFFERENCES, LOAD,
-        SCALE_DIFFERENCE_SPEED, SCALE_DIFFERENCE_VALUE, SET_DIFFERENCES, START_ACTION,
+        ACTION_ACTIVE, ADVANCE_ACTION, ATTRIBUTE, BUSY, CLEAR_ACTIONS, CLEAR_EFFECTS,
+        GET_DIFFERENCES, LOAD, SCALE_DIFFERENCE_SPEED, SCALE_DIFFERENCE_VALUE, SET_DIFFERENCES,
+        SET_EFFECTS_MODE, START_ACTION,
     },
     host::model::MAX_CURRENT_DIFFERENCES_BYTES,
     kcs::{Interpreter, NativeReturn, format_string},
@@ -50,6 +51,18 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                         ..Default::default()
                     },
                 )?;
+                Ok(NativeReturn::Continue)
+            }
+            907 if arguments.len() == 8 => {
+                self.command_target(
+                    target,
+                    SET_EFFECTS_MODE,
+                    [read::u32_at(arguments, 4)?, 0, 0],
+                )?;
+                Ok(NativeReturn::Continue)
+            }
+            908 if arguments.len() == 4 => {
+                self.command_target(target, CLEAR_EFFECTS, [0; 3])?;
                 Ok(NativeReturn::Continue)
             }
             909 if arguments.len() == 4 => Ok(NativeReturn::Value(

@@ -72,6 +72,7 @@ pub struct ModelHostCallbacks {
     set_differences: Option<SetOptions>,
     current_differences: Option<unsafe extern "C" fn(u64, u64, *mut Bytes) -> Status>,
     set_difference_scale: Option<unsafe extern "C" fn(u64, u64, u32, Bytes, f32) -> Status>,
+    clear_effects: Option<ActionControl>,
 }
 
 #[derive(Clone, Copy)]
@@ -358,6 +359,17 @@ impl ModelPlayer for Player {
         if let Some(set_effects_mode) = callbacks.set_effects_mode {
             let status = unsafe { set_effects_mode(callbacks.context, self.token, mode) };
             require_ok(status, "set effects mode")?;
+        }
+        Ok(())
+    }
+
+    fn clear_effects(&mut self) -> Result<()> {
+        let callbacks = self.services.callbacks;
+        if let Some(callback) = callbacks.clear_effects {
+            available(
+                unsafe { callback(callbacks.context, self.token) },
+                "clear effects",
+            )?;
         }
         Ok(())
     }

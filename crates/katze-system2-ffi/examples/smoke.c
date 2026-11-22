@@ -421,6 +421,17 @@ static KatzeStatus set_model_difference_scale(uint64_t context, uint64_t token, 
     return KATZE_OK;
 }
 
+static KatzeStatus set_actor_effects_mode(uint64_t context, uint64_t token, uint32_t mode) {
+    assert(token == 17 && mode == UINT32_C(0x80000003));
+    assert(host_of(context)->model_controls++ == 16);
+    return KATZE_OK;
+}
+
+static KatzeStatus clear_actor_effects(uint64_t context, uint64_t token) {
+    assert(token == 17 && host_of(context)->model_controls++ == 17);
+    return KATZE_OK;
+}
+
 static KatzeStatus set_model_options(uint64_t context, uint64_t token, KatzeBytes options, uint32_t transition) {
     Host *host = host_of(context);
     assert(transition == (host->model_controls == 4 ? 1u : 0u));
@@ -1048,6 +1059,8 @@ int main(int argc, char *argv[]) {
     actor_model.set_differences = set_model_differences;
     actor_model.current_differences = current_model_differences;
     actor_model.set_difference_scale = set_model_difference_scale;
+    actor_model.set_effects_mode = set_actor_effects_mode;
+    actor_model.clear_effects = clear_actor_effects;
     KatzeCreateInfo actor_create = model_create;
     actor_create.host = &actor_services;
     actor_create.entry = (KatzeBytes)BYTES("model-ordinary");
@@ -1059,7 +1072,7 @@ int main(int argc, char *argv[]) {
         must(api->step(actor.session, &time, &flags));
         must(api->present(actor.session));
     }
-    assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 16 && actor.model_presented > 0);
+    assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 18 && actor.model_presented > 0);
     must(api->destroy(actor.session));
     assert(actor.model_closed == 1 && actor.opened == actor.closed);
     Host window = { .root = argv[2] };

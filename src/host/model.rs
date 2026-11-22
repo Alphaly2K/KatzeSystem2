@@ -169,6 +169,11 @@ pub trait ModelPlayer {
         Ok(())
     }
 
+    /// End active model effects, leaving the selected differences in place.
+    fn clear_effects(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     /// Set the plane's RGB percentages before compositing model layers. A new
     /// player starts at `[100; 3]`. Return `false` to let the runtime apply the
     /// tone to the composited frame returned by [`Self::frame`]. A `false`

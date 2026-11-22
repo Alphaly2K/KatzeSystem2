@@ -340,6 +340,8 @@ typedef struct KatzeModelHost {
      * Named parameters use the script encoding. ABSENT skips the update. */
     KatzeStatus (*set_difference_scale)(uint64_t context, uint64_t token, uint32_t scale,
                                        KatzeBytes parameter, float multiplier);
+    /* End active effects without changing the selected keys. */
+    KatzeStatus (*clear_effects)(uint64_t context, uint64_t token);
 } KatzeModelHost;
 
 /* toggle_fullscreen, minimize and confirm_close are required. Write the

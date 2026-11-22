@@ -291,6 +291,17 @@ impl ModelPlayer for Player {
         read_field(&mut self.output, MAX_CURRENT_DIFFERENCES_BYTES)
     }
 
+    fn clear_effects(&mut self) -> Result<()> {
+        self.sync_configuration()?;
+        if self.capabilities & DIFFERENCE_CONTROL != 0 {
+            if !self.request_words(b'P', &[3])? {
+                return Err(Error::new(0, "Model host rejected effect clear"));
+            }
+            self.last_frame = None;
+        }
+        Ok(())
+    }
+
     fn set_difference_scale(
         &mut self,
         scale: ModelDifferenceScale,

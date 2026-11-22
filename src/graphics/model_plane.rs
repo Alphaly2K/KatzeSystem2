@@ -12,6 +12,8 @@ use crate::{
 };
 
 pub(crate) const LOAD: u32 = 533;
+pub(crate) const SET_EFFECTS_MODE: u32 = 535;
+pub(crate) const CLEAR_EFFECTS: u32 = 536;
 pub(crate) const BUSY: u32 = 537;
 pub(crate) const ATTRIBUTE: u32 = 538;
 pub(crate) const SCALE_DIFFERENCE_SPEED: u32 = 539;
@@ -180,6 +182,16 @@ impl TaskObject for ModelPlane {
                 };
                 for (word, value) in bytes.chunks_exact_mut(4).zip(values) {
                     word.copy_from_slice(&value.to_le_bytes());
+                }
+            }
+            SET_EFFECTS_MODE => {
+                if let Some(player) = &mut self.player {
+                    player.set_effects_mode(command.data[0])?;
+                }
+            }
+            CLEAR_EFFECTS => {
+                if let Some(player) = &mut self.player {
+                    player.clear_effects()?;
                 }
             }
             SCALE_DIFFERENCE_SPEED | SCALE_DIFFERENCE_VALUE => {

@@ -125,6 +125,7 @@ ordinary_model = b"".join([
     native(914, 4, float_bits(-2.0)), native(915, 4, 168, float_bits(0.5)),
     instruction(0x25, 4) + push_local(28) + instruction(0x2B, 916, 8),
     push_local(28), instruction(0x2B, 516, 4),
+    native(907, 4, 0x80000003), native(908, 4),
     instruction(0x3B),
 ])
 (root / "model-ordinary.kcs").write_bytes(kcs(ordinary_model, [(64, b"actor"), (80, b"model,1,0,5"), (96, b"greet"), (112, b"model,1,0,6,,9"), (128, b"5,9"), (144, b"stale"), (160, b"eye"), (168, b"mouth")]))
