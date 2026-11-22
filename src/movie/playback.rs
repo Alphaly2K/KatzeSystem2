@@ -221,12 +221,13 @@ impl Player {
         if let Some(error) = &state.error {
             return Err(error.clone());
         }
-        let mut frame = state.first.take();
-        while state
-            .video
-            .front()
-            .is_some_and(|frame| frame.time <= state.clock + 1e-9)
-        {
+        let due = state.clock + 1e-9;
+        let mut frame = if state.first.as_ref().is_some_and(|frame| frame.time <= due) {
+            state.first.take()
+        } else {
+            None
+        };
+        while state.video.front().is_some_and(|frame| frame.time <= due) {
             frame = state.video.pop_front();
         }
         Ok(frame)

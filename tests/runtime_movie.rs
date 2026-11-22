@@ -186,11 +186,16 @@ fn host_movie_decoder_plays_audio_and_silent_tail_after_restart() -> Result<()> 
                     samples: [0.25, -0.25].repeat(frames),
                 }
             });
-            Ok(MovieDecoded {
-                video: Some(MovieFrame {
+            let video = if step >= 3 {
+                Some(MovieFrame {
                     time,
                     surface: Surface::from_bgra([2, 2], [0x20, 0x40, 0x80, 0xff].repeat(4))?,
-                }),
+                })
+            } else {
+                None
+            };
+            Ok(MovieDecoded {
+                video,
                 audio,
                 ended: self.0 + 1e-9 >= self.metadata().duration,
             })
@@ -218,10 +223,15 @@ fn host_movie_decoder_plays_audio_and_silent_tail_after_restart() -> Result<()> 
         assert!(!runtime.drawing().enabled);
         let frame =
             runtime.with_frame(|draw, canvas| SoftwareBackend.render(draw, canvas, [32; 2]))?;
-        assert_eq!(frame.pixel(16, 16), Some(0xff80_4020));
+        assert_eq!(frame.pixel(16, 16), Some(0xff00_0000));
 
         let mut audio = [0.; CLIP_STEPS * 2 * 20];
-        runtime.mix_task_audio_stereo(1, 600, &mut audio)?;
+        let (before_video, remaining) = audio.split_at_mut(3 * 20);
+        runtime.mix_task_audio_stereo(1, 600, before_video)?;
+        let frame =
+            runtime.with_frame(|draw, canvas| SoftwareBackend.render(draw, canvas, [32; 2]))?;
+        assert_eq!(frame.pixel(16, 16), Some(0xff80_4020));
+        runtime.mix_task_audio_stereo(1, 600, remaining)?;
         for pass in audio.chunks_exact(CLIP_STEPS * 20) {
             let (audible, tail) = pass.split_at(AUDIO_STEPS * 20);
             assert_eq!(audible, [0.25, -0.25].repeat(AUDIO_STEPS * 10).as_slice());
