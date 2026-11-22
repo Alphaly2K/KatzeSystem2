@@ -357,6 +357,10 @@ typedef struct KatzeModelHost {
      * ABSENT to try another track or use the PCM signal. */
     KatzeStatus (*start_lip_track)(uint64_t context, uint64_t token, uint32_t kind,
                                   KatzeBytes data, uint32_t started_ms);
+    /* KATZE_MODEL_BLINK or KATZE_MODEL_LIP_SYNC. Combine the caller's mode
+     * with the session setting for this feature. */
+    KatzeStatus (*set_feature_mode)(uint64_t context, uint64_t token, uint32_t feature,
+                                    uint32_t mode);
 } KatzeModelHost;
 
 /* toggle_fullscreen, minimize and confirm_close are required. Write the

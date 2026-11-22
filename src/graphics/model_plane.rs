@@ -3,7 +3,7 @@ use crate::{
     Error, Result,
     host::model::{
         MAX_CURRENT_DIFFERENCES_BYTES, ModelDifferenceScale, ModelFrame, ModelPlayer,
-        ModelSelection,
+        ModelSelection, ModelSetting,
     },
     kcs::{Host, Interpreter},
     read,
@@ -25,6 +25,8 @@ pub(crate) const SET_DIFFERENCES: u32 = 542;
 pub(crate) const GET_DIFFERENCES: u32 = 543;
 pub(crate) const SET_TONE: u32 = 545;
 pub(crate) const BIND_VOICE: u32 = 549;
+pub(crate) const SET_BLINK_MODE: u32 = 550;
+pub(crate) const SET_LIP_MODE: u32 = 551;
 
 pub(crate) const CLEAR_ACTIONS: u32 = 559;
 pub(crate) const START_ACTION: u32 = 560;
@@ -271,6 +273,16 @@ impl TaskObject for ModelPlane {
             BIND_VOICE => {
                 self.voice
                     .bind(self.plane.id(), command.data[1], command.data[0] != 0, host)?
+            }
+            SET_BLINK_MODE | SET_LIP_MODE => {
+                if let Some(player) = &mut self.player {
+                    let feature = if command.code == SET_BLINK_MODE {
+                        ModelSetting::Blink
+                    } else {
+                        ModelSetting::LipSync
+                    };
+                    player.set_feature_mode(feature, command.data[0])?;
+                }
             }
             START_ACTION => {
                 if let Some(player) = &mut self.player {

@@ -100,6 +100,12 @@ pub enum LipSyncTrack {
 }
 
 pub trait ModelPlayer {
+    /// Set a model's blink or lip mode. The player combines the model value
+    /// with the current session setting before applying it.
+    fn set_feature_mode(&mut self, _feature: ModelSetting, _mode: u32) -> Result<()> {
+        Ok(())
+    }
+
     /// Start a stored lip track at the voice's session timestamp. Return
     /// `false` to let the runtime try another track or supply PCM levels.
     fn start_lip_track(

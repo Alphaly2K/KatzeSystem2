@@ -76,6 +76,7 @@ pub struct ModelHostCallbacks {
     clear_effects: Option<ActionControl>,
     update_lip_sync: Option<unsafe extern "C" fn(u64, u64, u32, *const u32, usize) -> Status>,
     start_lip_track: Option<unsafe extern "C" fn(u64, u64, u32, Bytes, u32) -> Status>,
+    set_feature_mode: Option<unsafe extern "C" fn(u64, u64, u32, u32) -> Status>,
 }
 
 #[derive(Clone, Copy)]
@@ -202,6 +203,15 @@ struct Player {
 }
 
 impl ModelPlayer for Player {
+    fn set_feature_mode(&mut self, feature: ModelSetting, mode: u32) -> Result<()> {
+        let callbacks = self.services.callbacks;
+        if let Some(callback) = callbacks.set_feature_mode {
+            let status = unsafe { callback(callbacks.context, self.token, feature as u32, mode) };
+            available(status, "set model feature mode")?;
+        }
+        Ok(())
+    }
+
     fn start_lip_track(
         &mut self,
         kind: LipSyncTrack,

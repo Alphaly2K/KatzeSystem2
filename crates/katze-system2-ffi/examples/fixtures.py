@@ -129,6 +129,7 @@ ordinary_model = b"".join([
     push_local(28), instruction(0x2B, 516, 4),
     native(907, 4, 0x80000003), native(908, 4),
     native(935, 5, 0, 184, 1, 0), native(161, 5, 100), native(157, 5, 1),
+    native(927, 4, 0x80000001), native(928, 4, 0), native(928, 4, 3),
     native(924, 4, 1, 5),
     instruction(0x3B),
 ])

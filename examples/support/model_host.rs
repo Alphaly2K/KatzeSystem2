@@ -34,6 +34,7 @@ const ACTION_CONTROL: u16 = 128;
 const DIFFERENCE_CONTROL: u16 = 256;
 const LIP_SYNC: u16 = 512;
 const LIP_TRACK: u16 = 1024;
+const FEATURE_MODE: u16 = 2048;
 
 #[derive(Default)]
 struct Configuration {
@@ -272,6 +273,16 @@ impl Player {
 }
 
 impl ModelPlayer for Player {
+    fn set_feature_mode(&mut self, feature: ModelSetting, mode: u32) -> Result<()> {
+        self.sync_configuration()?;
+        if self.capabilities & FEATURE_MODE != 0
+            && !self.request_words(b'Q', &[feature as u32, mode])?
+        {
+            return Err(Error::new(0, "Model host rejected feature mode"));
+        }
+        Ok(())
+    }
+
     fn start_lip_track(
         &mut self,
         kind: LipSyncTrack,

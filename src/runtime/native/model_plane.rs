@@ -3,8 +3,8 @@ use crate::{
     Error, Result,
     graphics::model_plane::{
         ACTION_ACTIVE, ADVANCE_ACTION, ATTRIBUTE, BIND_VOICE, BUSY, CLEAR_ACTIONS, CLEAR_EFFECTS,
-        GET_DIFFERENCES, LOAD, SCALE_DIFFERENCE_SPEED, SCALE_DIFFERENCE_VALUE, SET_DIFFERENCES,
-        SET_EFFECTS_MODE, SET_TONE, START_ACTION,
+        GET_DIFFERENCES, LOAD, SCALE_DIFFERENCE_SPEED, SCALE_DIFFERENCE_VALUE, SET_BLINK_MODE,
+        SET_DIFFERENCES, SET_EFFECTS_MODE, SET_LIP_MODE, SET_TONE, START_ACTION,
     },
     host::model::MAX_CURRENT_DIFFERENCES_BYTES,
     kcs::{Host, Interpreter, NativeReturn, format_string},
@@ -145,6 +145,15 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                     let keys = read::range(&keys, 0, len)?;
                     vm.write(destination, keys)?;
                 }
+                Ok(NativeReturn::Continue)
+            }
+            927 | 928 if arguments.len() == 8 => {
+                let code = if index == 927 {
+                    SET_BLINK_MODE
+                } else {
+                    SET_LIP_MODE
+                };
+                self.command_target(target, code, [read::u32_at(arguments, 4)?, 0, 0])?;
                 Ok(NativeReturn::Continue)
             }
             1027 if arguments.len() == 8 => {
