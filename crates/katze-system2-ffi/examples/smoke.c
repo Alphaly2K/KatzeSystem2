@@ -1404,6 +1404,8 @@ int main(int argc, char *argv[]) {
     assert(!pthread_join(caller, NULL));
     must(api->present(host.session));
     float pcm[2048];
+    /* An oversized request must fail before allocating or accessing its output. */
+    assert(api->mix_stereo(host.session, 48000, pcm, 8388609) == KATZE_E_INVALID);
     must(api->mix_stereo(host.session, 48000, pcm, sizeof(pcm) / (2 * sizeof(float))));
     int nonzero = 0;
     for (size_t i = 0; i < sizeof(pcm) / sizeof(float); ++i) nonzero |= pcm[i] != 0.0f;

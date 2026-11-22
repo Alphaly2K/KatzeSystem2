@@ -571,9 +571,10 @@ typedef struct KatzeApi {
     /* Processes task notifications and unconditional exit in headless sessions. */
     KatzeStatus (*step)(KatzeSession, const KatzeFrameTime *, uint32_t *out_flags);
     KatzeStatus (*present)(KatzeSession);
-    /* Output has room for frames * 2 interleaved floats. With detached audio,
-     * mixing runs on the caller and can overlap step and present. Mix calls for
-     * the same session serialize. The host feeds its device through a buffer. */
+    /* Output has room for frames * 2 interleaved floats, up to 8,388,608 frames.
+     * With detached audio, mixing runs on the caller and can overlap step and
+     * present. Mix calls for the same session serialize. The host feeds its
+     * device through a buffer. */
     KatzeStatus (*mix_stereo)(KatzeSession, uint32_t sample_rate, float *output, size_t frames);
     /* Apply current window state before the next step. A missing
      * rectangle uses the logical surface. A missing mode leaves iswindow

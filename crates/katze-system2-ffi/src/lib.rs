@@ -35,6 +35,7 @@ const RUNTIME: Status = -5;
 const REENTRANT: Status = -6;
 const INTERNAL: Status = -7;
 const DETACHED_AUDIO: u32 = 1;
+const MAX_PCM_FRAMES: usize = 8 * 1024 * 1024;
 
 struct Failure(Status, String);
 type FfiResult<T> = Result<T, Failure>;
@@ -379,9 +380,10 @@ extern "C" fn present(handle: Handle) -> Status {
 unsafe extern "C" fn mix_stereo(handle: Handle, rate: u32, out: *mut f32, frames: usize) -> Status {
     boundary(|| {
         worker::check_caller()?;
-        let count = frames
-            .checked_mul(2)
-            .ok_or_else(|| Failure::invalid("PCM frame count overflow"))?;
+        if frames > MAX_PCM_FRAMES {
+            return Err(Failure::invalid("PCM frame count exceeds the mixing limit"));
+        }
+        let count = frames * 2;
         check_span(out, count)?;
         if rate == 0 {
             return Err(Failure::invalid("Sample rate must be positive"));
