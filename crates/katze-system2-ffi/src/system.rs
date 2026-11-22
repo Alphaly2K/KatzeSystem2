@@ -2,9 +2,10 @@ use super::{Bytes, Failure, FfiResult, Status, read_info, services::callback_sta
 use katze_system2::{
     Error, Result,
     host::{
-        diagnostics::ScriptMessages,
+        diagnostics::{NativeTraceEvent, ScriptMessages},
         platform::{ClipboardRequest, ClipboardText, LocalDateTime, SystemServices},
     },
+    session::GameSetup,
 };
 
 #[repr(C)]
@@ -24,6 +25,16 @@ type Open = unsafe extern "C" fn(u64, u32, Bytes, Bytes, Bytes) -> Status;
 type MessageBox = unsafe extern "C" fn(u64, u32, *const u16, usize) -> Status;
 type Clipboard = unsafe extern "C" fn(u64, u32, u32, Bytes);
 type ScriptMessage = unsafe extern "C" fn(u64, u32, Bytes);
+type NativeTrace = unsafe extern "C" fn(u64, *const NativeCall);
+
+#[repr(C)]
+struct NativeCall {
+    task_id: u32,
+    native_id: u32,
+    byte_offset: usize,
+    phase: u32,
+    failed: u32,
+}
 const TEXT_SCRIPT: u32 = 1;
 const TEXT_UTF16: u32 = 2;
 
@@ -38,6 +49,7 @@ pub struct SystemHostCallbacks {
     message_box: Option<MessageBox>,
     clipboard: Option<Clipboard>,
     script_message: Option<ScriptMessage>,
+    native_trace: Option<NativeTrace>,
 }
 
 impl SystemHostCallbacks {
@@ -47,6 +59,25 @@ impl SystemHostCallbacks {
             return Err(Failure::invalid("System host reserved field must be zero"));
         }
         Ok(info)
+    }
+
+    pub(super) fn install_native_trace(self, setup: &mut GameSetup) {
+        if let Some(trace) = self.native_trace {
+            setup.set_native_trace(move |event| {
+                let (invocation, phase, failed) = match event {
+                    NativeTraceEvent::Enter(invocation) => (invocation, 1, false),
+                    NativeTraceEvent::Exit { invocation, failed } => (invocation, 2, failed),
+                };
+                let call = NativeCall {
+                    task_id: invocation.task_id,
+                    native_id: invocation.id,
+                    byte_offset: invocation.offset,
+                    phase,
+                    failed: u32::from(failed),
+                };
+                unsafe { trace(self.context, &call) };
+            });
+        }
     }
 
     pub(super) fn dispatch_clipboard(self, requests: &[ClipboardRequest]) {

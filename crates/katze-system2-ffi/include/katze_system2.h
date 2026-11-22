@@ -424,6 +424,15 @@ typedef struct KatzeLocalDateTime {
 
 enum { KATZE_TEXT_SCRIPT = 1, KATZE_TEXT_UTF16 = 2 };
 
+enum { KATZE_NATIVE_ENTER = 1, KATZE_NATIVE_EXIT = 2 };
+typedef struct KatzeNativeCall {
+    uint32_t task_id;
+    uint32_t native_id; /* The number in the script, before alias resolution. */
+    size_t byte_offset;
+    uint32_t phase;
+    uint32_t failed; /* Nonzero only when an exit reports a runtime error. */
+} KatzeNativeCall;
+
 /* All callbacks are optional. local_date_time returns nonzero when available.
  * weekday is Sunday (0) through Saturday (6). Open fields retain the script's
  * original bytes. The message has no UTF-16 terminator in its length.
@@ -446,6 +455,9 @@ typedef struct KatzeSystemHost {
     /* Drained after each step, including on failure. Each encoding preserves
      * its own emission order. Text is valid during the callback. */
     void (*script_message)(uint64_t context, uint32_t encoding, KatzeBytes text);
+    /* Synchronous diagnostic events. Calls can nest. Copy the event before
+     * returning if needed. */
+    void (*native_trace)(uint64_t context, const KatzeNativeCall *event);
 } KatzeSystemHost;
 
 typedef struct KatzeUtf16 {

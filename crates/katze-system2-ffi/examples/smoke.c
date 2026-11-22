@@ -45,6 +45,8 @@ typedef struct Host {
     unsigned fullscreen_toggles, minimize_calls, close_confirmations, raised;
     unsigned property_requests, menu_rebuilds, menu_items;
     unsigned system_requests, script_messages;
+    unsigned invalid_key_calls;
+    size_t invalid_key_offset;
     unsigned export_mode, export_stage, bundles_opened;
     uint8_t saved[512];
     size_t save_len, save_reads;
@@ -1152,6 +1154,24 @@ static void script_message(uint64_t context, uint32_t encoding, KatzeBytes text)
     }
 }
 
+static void native_trace(uint64_t context, const KatzeNativeCall *event) {
+    Host *host = host_of(context);
+    if (event->native_id != 403) return;
+    assert(event->task_id == 3);
+    switch (host->invalid_key_calls++) {
+    case 0:
+        assert(event->phase == KATZE_NATIVE_ENTER && !event->failed);
+        host->invalid_key_offset = event->byte_offset;
+        break;
+    case 1:
+        assert(event->phase == KATZE_NATIVE_EXIT && event->failed);
+        assert(event->byte_offset == host->invalid_key_offset);
+        break;
+    default:
+        abort();
+    }
+}
+
 static void *step_on_host_thread(void *context) {
     Host *host = context;
     uint32_t flags = UINT32_MAX;
@@ -1619,7 +1639,7 @@ int main(int argc, char *argv[]) {
     const KatzeSystemHost system_host = {
         .struct_size = sizeof(system_host), .context = system_services.context,
         .local_date_time = local_date_time, .open = open_system, .message_box = system_message,
-        .clipboard = clipboard, .script_message = script_message,
+        .clipboard = clipboard, .script_message = script_message, .native_trace = native_trace,
     };
     system_create.system = &system_host;
     must(api->create(&system_create, &system.session));
@@ -1628,7 +1648,7 @@ int main(int argc, char *argv[]) {
     assert(!flags && system.system_requests == 5 && system.script_messages == 2);
     time = (KatzeFrameTime){2, 1, 34};
     assert(api->step(system.session, &time, &flags) == KATZE_E_RUNTIME);
-    assert(system.system_requests == 5 && system.script_messages == 3);
+    assert(system.system_requests == 5 && system.script_messages == 3 && system.invalid_key_calls == 2);
     must(api->destroy(system.session));
     assert(system.opened == system.closed);
     for (unsigned mode = 0; mode < 3; ++mode) {

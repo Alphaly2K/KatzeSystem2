@@ -154,6 +154,7 @@ impl Create {
             setup.set_model_services(model);
         }
         if let Some(system) = system {
+            system.install_native_trace(&mut setup);
             setup.set_system_services(system);
         }
         let mut fonts = Fonts::new();
