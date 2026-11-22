@@ -4,7 +4,7 @@ use crate::{
     graphics::model_plane::{
         ACTION_ACTIVE, ADVANCE_ACTION, ATTRIBUTE, BIND_VOICE, BUSY, CLEAR_ACTIONS, CLEAR_EFFECTS,
         GET_DIFFERENCES, LOAD, SCALE_DIFFERENCE_SPEED, SCALE_DIFFERENCE_VALUE, SET_BLINK_MODE,
-        SET_DIFFERENCES, SET_EFFECTS_MODE, SET_LIP_MODE, SET_TONE, SET_WAITING_MOTION,
+        SET_DIFFERENCES, SET_EFFECTS_MODE, SET_FILTER, SET_LIP_MODE, SET_TONE, SET_WAITING_MOTION,
         START_ACTION, STOP_WAITING_MOTION,
     },
     host::model::MAX_CURRENT_DIFFERENCES_BYTES,
@@ -107,6 +107,10 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                         ..Default::default()
                     },
                 )?;
+                Ok(NativeReturn::Continue)
+            }
+            918 if arguments.len() == 8 => {
+                self.command_target(target, SET_FILTER, [0, read::u32_at(arguments, 4)?, 0])?;
                 Ok(NativeReturn::Continue)
             }
             919 if arguments.len() == 16 => {

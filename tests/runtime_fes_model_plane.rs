@@ -874,6 +874,9 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
         instruction(0x25, &[(3, channel)]);
     }
     instruction(0x2b, &[(3, 919), (3, 16)]);
+    instruction(0x25, &[(0x13, 0)]);
+    instruction(0x25, &[(3, 1)]);
+    instruction(0x2b, &[(3, 918), (3, 8)]);
     for action in [1047, 1048] {
         instruction(0x25, &[(0x13, 0)]);
         instruction(0x2b, &[(3, action), (3, 4)]);
@@ -948,6 +951,23 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
         *Transform::default().matrix(),
         TextureFilter::Point,
     )?);
+    assert_eq!(output.pixel(8, 17), Some(0xff13_0700));
+    runtime.dispatch_command(
+        0,
+        Command {
+            target: id,
+            sender: 0,
+            code: 544,
+            data: [0, 0, 0],
+        },
+    )?;
+    runtime.update(3, 1)?;
+    runtime.render_frame(
+        &mut output,
+        &Projection::default(),
+        *Transform::default().matrix(),
+        TextureFilter::Point,
+    )?;
     assert_eq!(output.pixel(8, 17), Some(0xff20_0600));
 
     runtime.dispatch_command(
@@ -959,7 +979,7 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
             data: [0; 3],
         },
     )?;
-    runtime.update(3, 1)?;
+    runtime.update(4, 1)?;
     assert!(runtime.drawables().get(id).is_none());
     assert_eq!(events.borrow().last(), Some(&Event::Drop));
     Ok(())

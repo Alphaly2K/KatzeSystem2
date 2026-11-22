@@ -26,7 +26,11 @@ impl ImageFilter {
             return;
         }
         image.filter_revision = image.filter_revision.wrapping_add(1);
-        for pixel in image.pixels_mut().chunks_exact_mut(4) {
+        self.apply_bgra(image.pixels_mut());
+    }
+
+    pub(super) fn apply_bgra(self, pixels: &mut [u8]) {
+        for pixel in pixels.chunks_exact_mut(4) {
             match self {
                 Self::None => return,
                 Self::Negative => {

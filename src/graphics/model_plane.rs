@@ -1,4 +1,4 @@
-use super::{Drawable, Drawables, PlaneObject};
+use super::{Drawable, Drawables, ImageFilter, PlaneObject};
 use crate::{
     Error, Result,
     host::model::{
@@ -23,6 +23,7 @@ pub(crate) const SCALE_DIFFERENCE_SPEED: u32 = 539;
 pub(crate) const SCALE_DIFFERENCE_VALUE: u32 = 541;
 pub(crate) const SET_DIFFERENCES: u32 = 542;
 pub(crate) const GET_DIFFERENCES: u32 = 543;
+pub(crate) const SET_FILTER: u32 = 544;
 pub(crate) const SET_TONE: u32 = 545;
 pub(crate) const BIND_VOICE: u32 = 549;
 pub(crate) const SET_BLINK_MODE: u32 = 550;
@@ -40,6 +41,7 @@ pub(super) struct ModelPlane {
     player: Option<Box<dyn ModelPlayer>>,
     selection: Vec<u8>,
     voice: VoiceBinding,
+    filter: ImageFilter,
 }
 
 impl ModelPlane {
@@ -49,6 +51,7 @@ impl ModelPlane {
             player: None,
             selection: Vec::new(),
             voice: VoiceBinding::default(),
+            filter: ImageFilter::None,
         }
     }
 
@@ -59,7 +62,11 @@ impl ModelPlane {
         let Some(drawable) = drawables.entries.get_mut(&self.plane.id()) else {
             return Ok(());
         };
-        if let Some(frame) = frame {
+        if let Some(mut frame) = frame {
+            if self.filter != ImageFilter::None {
+                self.filter
+                    .apply_bgra(std::sync::Arc::make_mut(&mut frame.pixels).pixels_mut());
+            }
             let [x, y] = frame.origin.map(|coordinate| coordinate as f32);
             let [width, height] = frame.pixels.size().map(|axis| axis as f32);
             if drawable.bounds() != [[x, y, 0.], [x + width, y + height, 0.]]
@@ -179,6 +186,7 @@ impl TaskObject for ModelPlane {
                         host.open_model(selection, transition)?
                     };
                     self.voice.player_replaced();
+                    self.filter = ImageFilter::None;
                     self.draw_frame(host, None)?;
                 }
                 self.selection.clear();
@@ -254,6 +262,16 @@ impl TaskObject for ModelPlane {
                 destination[..keys.len()].copy_from_slice(&keys);
                 destination[keys.len()] = 0;
                 *output = (keys.len() + 1) as u32;
+            }
+            SET_FILTER => {
+                if self.player.is_some() {
+                    self.filter = match command.data[1] {
+                        1 => ImageFilter::Mono,
+                        2 => ImageFilter::Sepia,
+                        3 => ImageFilter::Negative,
+                        _ => ImageFilter::None,
+                    };
+                }
             }
             SET_TONE => {
                 let rgb = buffers
