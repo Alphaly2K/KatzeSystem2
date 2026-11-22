@@ -36,7 +36,7 @@ i686-w64-mingw32-gcc -O2 -municode examples/particle-host/main.c -o particle-hos
 KATZE_PARTICLE_HOST="$PWD/particle-host.exe" cargo run --release --example runprobe -- "$GAME_DIR"
 ```
 
-在其他平台可指定能启动该控制台程序并转换路径的启动器。此示例可从散装文件加载使用已接入回调的 2.1／2.2 类型一插件。2.1 回调在启动与推进时向会话请求随机数，并使用控制台宿主的数值和向量函数。遇到未接入的回调时，进程返回诊断。
+在其他平台可指定能启动该控制台程序并转换路径的启动器。此示例可从散装文件加载使用已接入回调的 2.1／2.2 类型一插件。两种版本都在启动和推进时使用会话的随机数，并调用控制台宿主的数值和向量函数。遇到未接入的回调时，进程返回诊断。
 
 宿主可从 `host::graphics::software` 导入参考软件后端 `SoftwareBackend`，使用 `host::graphics::Surface` 保存输出。`runprobe` 用它执行离屏渲染。脚本工具可用 `graphics::RenderTarget` 的 `frame_canvas` 借出测试画布，或用 `draw_list` 向分块目标绘制。标准会话的呈现回调交付绘制列表，脚本截图与实时滤镜通过注册的后端取得回读。两种回读均要求宿主按请求返回指定尺寸。脚本截图、转场和实时滤镜保留宿主返回的 `Surface`。任务工具可通过 `Runtime::offscreen_surface()` 读取最近一次成功的脚本回读。MPEG 解码器从 `movie` 导入。绘制命令、`Surface` 和截图请求统一从 `host::graphics` 导入。任务树、原始命令编号、VM 缓冲区和分派表在底层 `runtime` 接口中供诊断和工具使用。
 

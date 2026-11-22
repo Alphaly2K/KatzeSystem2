@@ -147,7 +147,7 @@ static void reset_mesh(uint32_t *mesh, uint32_t count, float width, float height
     }
 }
 
-static int run(struct Instance *instance, int framed) {
+static int run(struct Instance *instance) {
     uint32_t config[MESH_WORDS] = {0};
     uint32_t count = 0;
     Start start = (Start)instance->vtable[1];
@@ -173,15 +173,15 @@ static int run(struct Instance *instance, int framed) {
             }
             if (config[0] != count) return 4;
             reset_mesh(instance->mesh, count, get_float(config + 3), get_float(config + 4));
-            in_update = framed;
+            in_update = 1;
             start(instance, config);
         } else {
             if (!instance->mesh || config[0] != count) return 4;
-            in_update = framed;
+            in_update = 1;
             update(instance, config, packet[0], packet[0] + packet[1]);
         }
         in_update = 0;
-        if (framed && fputc('M', stdout) == EOF) return 5;
+        if (fputc('M', stdout) == EOF) return 5;
         if (fwrite(instance->mesh, MESH_WORDS * sizeof(*instance->mesh), count, stdout) != count ||
             fflush(stdout) != 0) return 5;
     }
@@ -208,20 +208,17 @@ int wmain(int argc, wchar_t **argv) {
     }
     FARPROC services[48];
     for (size_t slot = 0; slot < 48; ++slot) services[slot] = (FARPROC)unsupported_callback;
-    int framed = abi == ABI_2_1;
-    if (framed) {
-        services[2] = (FARPROC)random_integer;
-        services[3] = (FARPROC)random_float;
-        services[4] = (FARPROC)radians;
-        services[6] = (FARPROC)sine;
-        services[7] = (FARPROC)cosine;
-        services[10] = (FARPROC)arc_cosine;
-        services[17] = (FARPROC)square_root;
-        services[18] = (FARPROC)power;
-        services[20] = (FARPROC)truncate_integer;
-        services[27] = (FARPROC)distance;
-        services[28] = (FARPROC)normalize;
-    }
+    services[2] = (FARPROC)random_integer;
+    services[3] = (FARPROC)random_float;
+    services[4] = (FARPROC)radians;
+    services[6] = (FARPROC)sine;
+    services[7] = (FARPROC)cosine;
+    services[10] = (FARPROC)arc_cosine;
+    services[17] = (FARPROC)square_root;
+    services[18] = (FARPROC)power;
+    services[20] = (FARPROC)truncate_integer;
+    services[27] = (FARPROC)distance;
+    services[28] = (FARPROC)normalize;
     services[29] = (FARPROC)interpolate;
     FARPROC *services_object = services;
     struct Instance *instance = make(&services_object);
@@ -231,7 +228,7 @@ int wmain(int argc, wchar_t **argv) {
     }
     instance->services = &services_object;
     instance->mesh = NULL;
-    int result = announce(framed ? 2 : 1) ? run(instance, framed) : 3;
+    int result = announce(2) ? run(instance) : 3;
     uint32_t *mesh = instance->mesh;
     release(instance);
     free(mesh);
