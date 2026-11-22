@@ -202,7 +202,10 @@ impl SoundState {
                 };
                 clock.previous = now;
                 clock.elapsed = clock.elapsed.wrapping_add(now.wrapping_sub(previous));
-                if let Some(old) = index.checked_sub(32).filter(|_| completed) {
+                if let Some(old) = index
+                    .checked_sub(32)
+                    .filter(|&old| completed && self.channels[old].linked == Some(index as u32))
+                {
                     self.channels[old].allocation_flags[0] = 1;
                     self.channels[old].ramps.remaining[0] = 0.0;
                 }

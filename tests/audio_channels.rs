@@ -558,6 +558,19 @@ fn alternate_direct_load_forces_whole_playback_and_links_its_own_spare_channel()
         assert!(!sound.is_grouped());
     }
     assert_eq!(audio(&runtime).channel(5).unwrap().linked_channel(), None);
+    runtime
+        .dispatch_command(
+            0,
+            Command {
+                data: [37, 100 | (4 << 16), 0],
+                ..command(189, 37)
+            },
+        )
+        .unwrap();
+    runtime.update(10, 1).unwrap();
+    runtime.update(11, 1).unwrap();
+    assert!(audio(&runtime).channel(5).unwrap().is_playing());
+    assert!(audio(&runtime).channel(37).unwrap().pcm().is_some());
 }
 
 #[test]
@@ -1263,6 +1276,71 @@ fn vorbis_channels_keep_both_sources_during_replacement_and_release_the_linked_p
     );
     assert_eq!(audio(&runtime).channel(5).unwrap().loop_range(), [0, 99]);
     assert_eq!(runtime.dispatch_command(0, command(201, 5)).unwrap(), 0);
+}
+
+#[test]
+fn replacing_a_track_mid_fade_retires_the_superseded_alternate() -> Result<()> {
+    for detached in [false, true] {
+        let (mut runtime, _) = setup_with_groups(None, DecodeMode::Inline);
+        let set_volume = |runtime: &mut Runtime<SoundFactory<Reject>>, channel| {
+            runtime.dispatch_command(
+                0,
+                Command {
+                    data: [channel, 100, 0],
+                    ..command(187, channel)
+                },
+            )
+        };
+        set_volume(&mut runtime, 5)?;
+        set_volume(&mut runtime, 37)?;
+        let mut mixer = if detached {
+            Some(runtime.connect_task_audio_output(1)?)
+        } else {
+            None
+        };
+        let render = |runtime: &mut Runtime<SoundFactory<Reject>>,
+                      mixer: &mut Option<katze_system2::host::audio::Mixer>| {
+            let mut samples = [0.0; 32];
+            if let Some(mixer) = mixer {
+                mixer.render(44_100, &mut samples)?;
+            } else {
+                runtime.mix_task_audio_stereo(1, 44_100, &mut samples)?;
+            }
+            Ok::<_, Error>(samples)
+        };
+        assert_eq!(
+            load(&mut runtime, &mut record(5, 0, 0, b"audio/tone.ogg"))?,
+            1
+        );
+        runtime.dispatch_command(0, command(183, 5))?;
+        assert_eq!(
+            load(&mut runtime, &mut record(5, 1, 8, b"audio/stereo.ogg"))?,
+            1
+        );
+        runtime.dispatch_command(0, command(183, 5))?;
+        runtime.update(2, 1)?;
+        render(&mut runtime, &mut mixer)?;
+        assert!(audio(&runtime).channel(37)?.is_playing());
+
+        assert_eq!(
+            load(&mut runtime, &mut record(5, 0, 0, b"audio/tone.ogg"))?,
+            1
+        );
+        runtime.dispatch_command(0, command(183, 5))?;
+        let (mut reference, _) = setup_with_groups(None, DecodeMode::Inline);
+        load(&mut reference, &mut record(5, 0, 0, b"audio/tone.ogg"))?;
+        set_volume(&mut reference, 5)?;
+        reference.dispatch_command(0, command(183, 5))?;
+        for tick in [3, 20, 21] {
+            runtime.update(tick, 1)?;
+            let expected = render(&mut reference, &mut None)?;
+            assert!(expected.iter().any(|&sample| sample != 0.0));
+            assert_eq!(render(&mut runtime, &mut mixer)?, expected);
+            assert!(audio(&runtime).channel(37)?.pcm().is_none());
+            assert!(audio(&runtime).channel(5)?.is_playing());
+        }
+    }
+    Ok(())
 }
 
 #[test]

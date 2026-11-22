@@ -611,23 +611,39 @@ mod tests {
     }
 
     #[test]
-    fn explicit_alternate_ramp_releases_the_old_channel_after_its_terminal_update() {
-        let mut sound = output_state();
-        sound.channels[0].linked = Some(32);
-        sound.channels[32] = sound.channels[0].clone();
-        sound.channels[32].linked = None;
-        sound.channels[32].parameters = [1, 4];
-        sound.channels[32].pcm_volume = 55;
-        sound.start_ramp(0, (4 << 16) | 100, false, 11);
-        sound.update_idle(11, true).unwrap();
-        assert_eq!(sound.channel(32).unwrap().volume(), Some(66));
-        sound.update_idle(15, true).unwrap();
-        assert_eq!(sound.channel(32).unwrap().volume(), Some(100));
-        assert!(sound.channel(0).unwrap().pcm().is_some());
-        sound.update_idle(16, true).unwrap();
-        assert_eq!(sound.property_channel(0), Some(0));
-        assert_eq!(sound.channel(0).unwrap().volume(), Some(100));
-        assert!(sound.channel(32).unwrap().pcm().is_none());
+    fn explicit_alternate_ramp_releases_the_old_channel_when_finished_or_cancelled() {
+        for cancel in [false, true] {
+            let mut sound = output_state();
+            sound.channels[32] = sound.channels[0].clone();
+            sound.start(0, 0, 1, 10).unwrap();
+            sound.start(32, 0, 2, 10).unwrap();
+            sound.channels[0].linked = Some(32);
+            sound.channels[32].parameters = [1, 4];
+            sound.channels[32].pcm_volume = 55;
+            sound.start_ramp(0, (4 << 16) | 100, false, 11);
+            sound.update_idle(11, true).unwrap();
+            assert_eq!(sound.channel(32).unwrap().volume(), Some(66));
+            assert!(sound.channel(0).unwrap().is_playing());
+            assert!(sound.channel(32).unwrap().is_playing());
+            let volume = if cancel {
+                sound.set_volume(0, 50);
+                sound.update_idle(12, true).unwrap();
+                50
+            } else {
+                sound.update_idle(15, true).unwrap();
+                assert_eq!(sound.channel(32).unwrap().volume(), Some(100));
+                assert!(sound.channel(0).unwrap().is_playing());
+                sound.update_idle(16, true).unwrap();
+                100
+            };
+            assert_eq!(sound.property_channel(0), Some(0));
+            assert_eq!(sound.channel(0).unwrap().started_tick(), 2);
+            assert_eq!(sound.channel(0).unwrap().volume(), Some(volume));
+            assert!(sound.channel(32).unwrap().pcm().is_none());
+            let mut samples = [0.0; 2];
+            sound.mix_stereo(8, &mut samples).unwrap();
+            assert_eq!(samples, [0.25 * volume as f32 / 100.0; 2]);
+        }
     }
 
     #[test]

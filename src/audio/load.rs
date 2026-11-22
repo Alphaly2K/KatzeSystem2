@@ -100,7 +100,7 @@ impl SoundState {
         sound.parameters = [mode, duration];
         sound.load_options = options;
         sound.started_tick = u32::MAX;
-        sound.linked = None;
+        let superseded = sound.linked.take();
         sound.grouped = grouped;
         sound.allocation_flags = [0; 2];
         sound.deferred_control = None;
@@ -110,6 +110,18 @@ impl SoundState {
             self.channels[logical as usize].linked = Some(physical);
         }
         self.output_replace(physical as usize);
+        if let Some(alternate) =
+            superseded.filter(|&alternate| mode == 0 && alternate == physical + 32)
+        {
+            let track = &mut self.channels[alternate as usize];
+            // A direct replacement supersedes an in-progress crossfade on this pair.
+            if track.linked.is_none() && track.parameters[0] != 0 && track.is_playing() {
+                track.unload();
+                track.parameters = [0; 2];
+                track.allocation_flags = [0; 2];
+                self.output_replace(alternate as usize);
+            }
+        }
         load_metadata(
             services,
             name,
