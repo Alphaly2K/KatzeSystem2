@@ -9,7 +9,7 @@ use std::{
     ffi::OsString,
     io::{Read, Write},
     path::PathBuf,
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    process::{Child, ChildStdout, Command, Stdio},
 };
 
 const MESH_BYTES: usize = 148;
@@ -47,11 +47,9 @@ impl EffectServices for ParticleHost {
             .stdout(Stdio::piped())
             .spawn()
             .map_err(host_error)?;
-        let input = child.stdin.take().unwrap();
         let output = child.stdout.take().unwrap();
         let mut player = Player {
             child,
-            input,
             output,
             mesh: Vec::new(),
             framed: false,
@@ -77,7 +75,6 @@ impl EffectServices for ParticleHost {
 
 struct Player {
     child: Child,
-    input: ChildStdin,
     output: ChildStdout,
     mesh: Vec<u8>,
     framed: bool,
@@ -121,7 +118,8 @@ impl Player {
         {
             bytes.copy_from_slice(&word.to_le_bytes());
         }
-        self.input.write_all(&packet).map_err(host_error)?;
+        let input = self.child.stdin.as_mut().unwrap();
+        input.write_all(&packet).map_err(host_error)?;
         if self.framed {
             loop {
                 let mut tag = [0];
@@ -132,9 +130,7 @@ impl Player {
                     b'M' => break,
                     _ => return Err(Error::new(0, "Invalid particle host update response")),
                 };
-                self.input
-                    .write_all(&value.to_le_bytes())
-                    .map_err(host_error)?;
+                input.write_all(&value.to_le_bytes()).map_err(host_error)?;
             }
         }
         self.mesh.resize(count * MESH_BYTES, 0);
@@ -160,13 +156,15 @@ impl ParticlePlayer for Player {
     }
 
     fn stop(&mut self) {
-        let _ = self.input.write_all(b"X");
+        let _ = self.child.stdin.as_mut().unwrap().write_all(b"X");
     }
 }
 
 impl Drop for Player {
     fn drop(&mut self) {
-        let _ = self.input.write_all(b"Q");
+        if let Some(mut input) = self.child.stdin.take() {
+            let _ = input.write_all(b"Q");
+        }
         let _ = self.child.wait();
     }
 }

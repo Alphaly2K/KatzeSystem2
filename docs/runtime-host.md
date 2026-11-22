@@ -29,7 +29,7 @@ Rust 宿主从 `katze_system2::session` 导入 `GameSetup`、`GameRuntime`、`Fr
 
 未识别的 3D 粒子插件可由 `host::effect::EffectServices::open_particle` 接入。服务取得资源名和字节，为当前任务创建 `ParticlePlayer`。播放器通过借用的 `ParticleFrame` 更新运行库持有的网格，可在启动或更新时清除 `active` 来结束脚本等待。`ParticleContext::random` 提供与脚本共用的整数和浮点随机流。活动实例收到脚本停止命令时调用 `ParticlePlayer::stop`，之后仍可重启。运行库继续生成绘制命令，由图形宿主呈现。服务不可用时，装载返回插件诊断。
 
-示例宿主可通过 `KATZE_PARTICLE_HOST` 指定独立的 32 位插件进程。进程接收一个插件文件路径，每个实例有独立的输入输出流。仓库中的 `examples/particle-host/main.c` 可用 MinGW 编译成控制台程序。
+示例宿主可通过 `KATZE_PARTICLE_HOST` 指定独立的 32 位插件进程。进程接收一个插件文件路径，每个实例有独立的输入输出流。收到退出指令 `Q` 后，进程的输入流关闭，宿主等待其退出。仓库中的 `examples/particle-host/main.c` 可用 MinGW 编译成控制台程序。
 
 ```sh
 i686-w64-mingw32-gcc -O2 -municode examples/particle-host/main.c -o particle-host.exe
