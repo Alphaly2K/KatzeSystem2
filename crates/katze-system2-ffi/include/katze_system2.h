@@ -321,7 +321,8 @@ enum {
  * for this model. Return ABSENT from open for an unsupported model, from frame
  * to hide the frame, from set_options to reopen with the new selection, from
  * set_tone to let the runtime apply tone to neutral frames, and from
- * effects_active when no effect is pending. A NULL optional callback uses the
+ * effects_active when no effect is active. Model updates start and finish
+ * explicit fades. A NULL optional callback uses the
  * corresponding default behavior. Present set_body_options and
  * set_effects_mode callbacks must return OK after applying their input. */
 typedef struct KatzeModelHost {
@@ -365,7 +366,7 @@ typedef struct KatzeModelHost {
      * Named parameters use the script encoding. ABSENT skips the update. */
     KatzeStatus (*set_difference_scale)(uint64_t context, uint64_t token, uint32_t scale,
                                        KatzeBytes parameter, float multiplier);
-    /* End active effects without changing the selected keys. */
+    /* Finish active effects, preserving the selected keys and queued fades. */
     KatzeStatus (*clear_effects)(uint64_t context, uint64_t token);
     /* Called before frame. With playing == 1, levels starts at the current
      * voice cursor. The array is borrowed for this callback. playing == 0

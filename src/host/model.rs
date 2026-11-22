@@ -226,7 +226,8 @@ pub trait ModelPlayer {
         Ok(())
     }
 
-    /// End active model effects, leaving the selected differences in place.
+    /// Finish active effects, preserving the selected differences and any
+    /// explicit fade request queued for the next update.
     fn clear_effects(&mut self) -> Result<()> {
         Ok(())
     }
@@ -247,9 +248,10 @@ pub trait ModelPlayer {
         Ok(false)
     }
 
-    /// Report whether a model effect is still active at the given session time.
-    /// Called during media updates after pending controls, including when the
-    /// plane is hidden. The default suits players that apply changes immediately.
+    /// Report whether a model effect is active at the given session time.
+    /// Explicit fades start and finish during model updates. This query
+    /// may precede an update, including for a hidden plane.
+    /// The default suits players that apply changes immediately.
     fn effects_active(&mut self, _system_time_ms: u32) -> Result<bool> {
         Ok(false)
     }

@@ -54,7 +54,8 @@ typedef struct Host {
     uint32_t model_filter;
     size_t model_pending_checks, model_presented;
     uint8_t model_frame_bgra[4], model_expected_alpha;
-    uint32_t model_until, model_fade_until;
+    uint32_t model_until;
+    uint32_t model_fade_pending, model_fade_started, model_fade_duration;
     unsigned fullscreen_toggles, minimize_calls, close_confirmations, raised;
     unsigned property_requests, menu_rebuilds, menu_items;
     unsigned system_requests, script_messages;
@@ -701,7 +702,11 @@ static KatzeStatus set_actor_effects_mode(uint64_t context, uint64_t token, uint
 }
 
 static KatzeStatus clear_actor_effects(uint64_t context, uint64_t token) {
-    assert(token == 17 && host_of(context)->model_controls++ == 17);
+    Host *host = host_of(context);
+    const size_t call = host->model_controls++;
+    assert(token == 17 && (call == 17 || call == 34));
+    assert(host->model_fade_pending == (call == 34 ? 20u : 0u));
+    host->model_fade_duration = 0;
     return KATZE_OK;
 }
 
@@ -756,23 +761,26 @@ static KatzeStatus refresh_actor_effects(uint64_t context) {
 }
 
 static KatzeStatus start_actor_fade(uint64_t context, uint64_t token, uint32_t duration_ms) {
-    size_t call = host_of(context)->model_controls++;
+    Host *host = host_of(context);
+    const size_t call = host->model_controls++;
     assert(token == 17 && (call == 30 || call == 31 || call == 33));
     assert(duration_ms == (call == 30 ? 0u : call == 31 ? UINT32_C(0x80000060) : 20u));
+    host->model_fade_pending = duration_ms;
     return KATZE_OK;
 }
 
 static KatzeStatus actor_effect_active(uint64_t context, uint64_t token, uint32_t time) {
     Host *host = host_of(context);
     size_t check = host->model_pending_checks++;
-    assert(token == 17 && check < 7);
+    assert(token == 17 && check < 8);
     if (check < 2) {
         assert(time == 17 && host->model_controls == 31 + check);
-        return check == 0 ? KATZE_ABSENT : KATZE_OK;
+    } else {
+        assert(host->model_controls == 35 && time == 17 + 5 * (check - 2));
     }
-    assert(host->model_controls == 34 && time == 17 + 5 * (check - 2));
-    if (check == 2) host->model_fade_until = time + 20;
-    return time < host->model_fade_until ? KATZE_OK : KATZE_ABSENT;
+    KatzeStatus status = host->model_fade_duration ? KATZE_OK : KATZE_ABSENT;
+    assert(status == (check >= 3 && check <= 6 ? KATZE_OK : KATZE_ABSENT));
+    return status;
 }
 
 static KatzeStatus set_actor_color_filter(uint64_t context, uint64_t token, uint32_t mode) {
@@ -877,12 +885,18 @@ static KatzeStatus model_frame(uint64_t context, uint64_t token, uint32_t time,
     assert(token == 17 && time > 0);
     const uint8_t *pixels = host->model_filter && host->model_host_filter
         ? model_filtered_bgra : model_bgra;
-    if (host->model_fade_until) {
+    if (host->model_fade_pending) {
+        host->model_fade_started = time;
+        host->model_fade_duration = host->model_fade_pending;
+        host->model_fade_pending = 0;
+    }
+    uint32_t elapsed = time - host->model_fade_started;
+    if (elapsed < host->model_fade_duration) {
         memcpy(host->model_frame_bgra, pixels, sizeof(host->model_frame_bgra));
-        if (time < host->model_fade_until) {
-            host->model_frame_bgra[3] = 255 - (host->model_fade_until - time) * 48 / 5;
-        }
+        host->model_frame_bgra[3] = 63 + (uint64_t)elapsed * 192 / host->model_fade_duration;
         pixels = host->model_frame_bgra;
+    } else {
+        host->model_fade_duration = 0;
     }
     *out = (KatzeModelOutput){ {1, 1}, {-1, -1}, { pixels, sizeof(model_bgra) } };
     return KATZE_OK;
@@ -1597,7 +1611,7 @@ int main(int argc, char *argv[]) {
         assert(actor.model_voice_tracks == (authored ? 4u : 0u));
         assert(actor.model_voice_updates == (authored ? 0u : 3u));
         assert((actor.model_voice_nonzero != 0) == !authored);
-        assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 34 && actor.model_pending_checks == 7);
+        assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 35 && actor.model_pending_checks == 8);
         must(api->destroy(actor.session));
         assert(actor.model_closed == 1 && actor.opened == actor.closed);
     }

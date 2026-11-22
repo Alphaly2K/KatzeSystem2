@@ -111,7 +111,7 @@ model = b"".join([
     instruction(0x3B),
 ])
 (root / "model.kcs").write_bytes(kcs(model, [(64, b"actor")]))
-ordinary_model = b"".join([
+ordinary_model = bytearray(b"".join([
     native(66, 54, 0, 64), instruction(0x26, 0),
     native(906, 4, 80, 1), native(906, 4, 112, 0),
     native(1027, 4, 96), instruction(0x26, 4),
@@ -142,16 +142,31 @@ ordinary_model = b"".join([
     instruction(0x25, 4) + push_local(28) + instruction(0x2B, 921, 8),
     push_local(28), instruction(0x2B, 516, 4),
     native(932),
-    native(931, 4, 0), native(909, 4), instruction(0x26, 32),
-    native(931, 4, 0x80000060), native(909, 4), instruction(0x26, 36),
-    native(918, 4, 3),
-    native(924, 4, 1, 5),
-    native(931, 4, 20),
-    native(909, 4), instruction(0x26, 40), native(65),
-    native(935, 5, 0, 184, 1, 0), native(161, 5, 100), native(157, 5, 1),
-    *(native(909, 4) + instruction(0x26, 40) + native(65) for _ in range(4)),
-    instruction(0x3B),
-])
+]))
+
+
+def expect_model_busy(expected):
+    ordinary_model.extend(native(909, 4))
+    # A mismatched status reaches the invalid refresh call and fails the step.
+    failure = native(932, 0)
+    branch = 0x28 if expected else 0x27
+    target = len(ordinary_model) + len(instruction(branch, 0)) + len(failure)
+    ordinary_model.extend(instruction(branch, target) + failure)
+
+
+for duration in (0, 0x80000060):
+    ordinary_model.extend(native(931, 4, duration))
+    expect_model_busy(False)
+ordinary_model.extend(native(918, 4, 3) + native(924, 4, 1, 5))
+ordinary_model.extend(native(931, 4, 20) + native(908, 4))
+expect_model_busy(False)
+ordinary_model.extend(native(65))
+ordinary_model.extend(native(935, 5, 0, 184, 1, 0) + native(161, 5, 100) + native(157, 5, 1))
+for _ in range(4):
+    expect_model_busy(True)
+    ordinary_model.extend(native(65))
+expect_model_busy(False)
+ordinary_model.extend(instruction(0x3B))
 (root / "model-ordinary.kcs").write_bytes(kcs(ordinary_model, [
     (64, b"actor"), (80, b"model,1,0,5"), (96, b"greet"), (112, b"model,1,0,6,,9"),
     (128, b"5,9"), (144, b"stale"), (160, b"eye"), (168, b"mouth"),
