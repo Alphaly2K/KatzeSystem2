@@ -1,17 +1,20 @@
 use super::{Failure, FfiResult, Handle};
 use crate::session::Session;
+use katze_system2::host::audio::Mixer;
 use std::{
     cell::Cell,
     collections::BTreeMap,
-    sync::{Mutex, mpsc},
+    sync::{Arc, Mutex, mpsc},
     thread::{self, JoinHandle},
 };
 
 type Job = Box<dyn FnOnce(&mut Session) + Send>;
+type Audio = Arc<Mutex<Option<Mixer>>>;
 
 struct Worker {
     queue: mpsc::Sender<Job>,
     thread: JoinHandle<()>,
+    audio: Option<Audio>,
 }
 
 struct Sessions {
@@ -36,7 +39,7 @@ pub(super) fn check_caller() -> FfiResult<()> {
 }
 
 pub(super) fn start(
-    make: impl FnOnce() -> FfiResult<Session> + Send + 'static,
+    make: impl FnOnce() -> FfiResult<(Session, Option<Mixer>)> + Send + 'static,
 ) -> FfiResult<Handle> {
     let handle = {
         let mut sessions = SESSIONS.lock().map_err(|_| Failure::internal())?;
@@ -52,11 +55,16 @@ pub(super) fn start(
         .spawn(move || {
             SESSION_THREAD.set(true);
             match make() {
-                Ok(mut session) => {
-                    if ready.send(Ok(())).is_ok() {
+                Ok((mut session, mixer)) => {
+                    let audio = mixer.map(|mixer| Arc::new(Mutex::new(Some(mixer))));
+                    if ready.send(Ok(audio.clone())).is_ok() {
                         for job in jobs {
                             job(&mut session);
                         }
+                    }
+                    if let Some(audio) = audio {
+                        // Drain a mix already in progress before releasing the session callbacks.
+                        audio.lock().unwrap_or_else(|e| e.into_inner()).take();
                     }
                 }
                 Err(error) => {
@@ -66,12 +74,19 @@ pub(super) fn start(
         })
         .map_err(Failure::runtime)?;
     match status.recv() {
-        Ok(Ok(())) => {
+        Ok(Ok(audio)) => {
             SESSIONS
                 .lock()
                 .map_err(|_| Failure::internal())?
                 .live
-                .insert(handle, Worker { queue, thread });
+                .insert(
+                    handle,
+                    Worker {
+                        queue,
+                        thread,
+                        audio,
+                    },
+                );
             Ok(handle)
         }
         result => {
@@ -102,8 +117,36 @@ pub(super) fn call<T: Send + 'static>(
     receive.recv().map_err(|_| Failure::worker_stopped())?
 }
 
+pub(super) fn mix(handle: Handle, rate: u32, count: usize) -> FfiResult<Vec<f32>> {
+    let audio = SESSIONS
+        .lock()
+        .map_err(|_| Failure::internal())?
+        .live
+        .get(&handle)
+        .ok_or_else(Failure::bad_handle)?
+        .audio
+        .clone();
+    let mut pcm = Vec::new();
+    pcm.try_reserve_exact(count).map_err(Failure::runtime)?;
+    pcm.resize(count, 0.);
+    if let Some(audio) = audio {
+        let mut audio = audio.lock().map_err(|_| Failure::internal())?;
+        audio
+            .as_mut()
+            .ok_or_else(Failure::bad_handle)?
+            .render(rate, &mut pcm)
+            .map_err(Failure::runtime)?;
+        Ok(pcm)
+    } else {
+        call(handle, move |session| {
+            session.mix(rate, &mut pcm)?;
+            Ok(pcm)
+        })
+    }
+}
+
 pub(super) fn stop(handle: Handle) -> FfiResult<()> {
-    let Worker { queue, thread } = SESSIONS
+    let Worker { queue, thread, .. } = SESSIONS
         .lock()
         .map_err(|_| Failure::internal())?
         .live

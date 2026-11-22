@@ -496,9 +496,11 @@ typedef struct KatzeExportHost {
     void (*finished)(uint64_t context, uint32_t task_id, KatzeStatus, KatzeBytes message);
 } KatzeExportHost;
 
+enum { KATZE_CREATE_DETACHED_AUDIO = 1 };
+
 typedef struct KatzeCreateInfo {
     uint32_t struct_size; /* sizeof(KatzeCreateInfo) */
-    uint32_t reserved; /* Zero. */
+    uint32_t flags; /* Optional KATZE_CREATE_* bits. */
     const KatzeHost *host;
     KatzeBytes startup_xml; /* UTF-8. Includes resource categories and logical size. */
     KatzeBytes entry; /* Script name bytes before category resolution. */
@@ -546,13 +548,13 @@ typedef struct KatzeFrameTime {
 } KatzeFrameTime;
 enum { KATZE_STEP_EXITED = 1, KATZE_STEP_LANGUAGE_REFRESHED = 2 };
 
-/* Calls block and can be made by any host thread. Calls accepted on one
- * session execute serially. Different sessions can run concurrently.
+/* Calls block and can be made by any host thread. Session work runs serially
+ * on its own thread. Detached mixing runs independently on a host thread.
  * Callbacks run on the owning session thread, including during create and
  * destroy. Callback code must keep its context alive through destroy (or a
- * failed create), and must return normally. Callback code cannot call session
- * functions or wait on any work that does. Callback arguments are valid only
- * for the duration of the callback. Copy anything needed after return.
+ * failed create), and must return normally. Callbacks must avoid calling session
+ * functions or waiting for work on the session thread. Callback arguments are
+ * valid only during the callback. Copy anything needed after return.
  * destroy invalidates the handle, drains accepted session work, and releases
  * all remaining sources before returning. Calls racing with it either execute
  * or return E_HANDLE. Join host callers before unloading the library. */
@@ -569,8 +571,9 @@ typedef struct KatzeApi {
     /* Processes task notifications and unconditional exit in headless sessions. */
     KatzeStatus (*step)(KatzeSession, const KatzeFrameTime *, uint32_t *out_flags);
     KatzeStatus (*present)(KatzeSession);
-    /* Output has room for frames * 2 interleaved floats. Mix on a host producer
-     * thread and move the result to the device through a host buffer. */
+    /* Output has room for frames * 2 interleaved floats. With detached audio,
+     * mixing runs on the caller and can overlap step and present. Mix calls for
+     * the same session serialize. The host feeds its device through a buffer. */
     KatzeStatus (*mix_stereo)(KatzeSession, uint32_t sample_rate, float *output, size_t frames);
     /* Apply current window state before the next step. A missing
      * rectangle uses the logical surface. A missing mode leaves iswindow

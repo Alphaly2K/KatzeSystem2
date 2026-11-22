@@ -8,6 +8,7 @@ use super::{
 };
 use katze_system2::{
     host::{
+        audio::Mixer,
         font::Fonts,
         graphics::{Rect, Surface},
         input::DeviceBinding,
@@ -20,6 +21,7 @@ use katze_system2::{
 use std::sync::Arc;
 
 pub(super) struct Create {
+    detached_audio: bool,
     startup: Vec<u8>,
     entry: Vec<u8>,
     defaults: Vec<u8>,
@@ -35,8 +37,8 @@ pub(super) struct Create {
 
 impl Create {
     pub(super) unsafe fn copy(info: CreateInfo) -> FfiResult<Self> {
-        if info.reserved != 0 {
-            return Err(Failure::invalid("Create reserved field must be zero"));
+        if info.flags & !super::DETACHED_AUDIO != 0 {
+            return Err(Failure::invalid("Unknown create flags"));
         }
         if info.entry.len == 0 || info.startup_xml.len == 0 {
             return Err(Failure::invalid("Entry name and startup XML are required"));
@@ -67,6 +69,7 @@ impl Create {
             })
         };
         Ok(Self {
+            detached_audio: info.flags & super::DETACHED_AUDIO != 0,
             startup: unsafe { info.startup_xml.copy()? },
             entry: unsafe { info.entry.copy()? },
             defaults: unsafe { info.game_defaults_xml.copy()? },
@@ -94,7 +97,7 @@ impl Create {
         model: Option<super::model::Services>,
         window: Option<window::Services>,
         system: Option<SystemHostCallbacks>,
-    ) -> FfiResult<Session> {
+    ) -> FfiResult<(Session, Option<Mixer>)> {
         let mut setup = GameSetup::standard().map_err(Failure::runtime)?;
         let optional = |bytes: &Vec<u8>| (!bytes.is_empty()).then_some(());
         let size = setup
@@ -165,17 +168,25 @@ impl Create {
         setup
             .load_startup_language_tables()
             .map_err(Failure::runtime)?;
-        let game = setup.start_game(&self.entry).map_err(Failure::runtime)?;
-        Ok(Session {
-            game,
-            host,
-            window,
-            system,
-            window_closed: false,
-            text_request: None,
-            text_request_id: 0,
-            size,
-        })
+        let mut game = setup.start_game(&self.entry).map_err(Failure::runtime)?;
+        let mixer = self
+            .detached_audio
+            .then(|| game.connect_audio_output())
+            .transpose()
+            .map_err(Failure::runtime)?;
+        Ok((
+            Session {
+                game,
+                host,
+                window,
+                system,
+                window_closed: false,
+                text_request: None,
+                text_request_id: 0,
+                size,
+            },
+            mixer,
+        ))
     }
 }
 
@@ -323,13 +334,9 @@ impl Session {
             .map_err(Failure::runtime)
     }
 
-    pub(super) fn mix(&mut self, rate: u32, count: usize) -> FfiResult<Vec<f32>> {
-        let mut buffer = Vec::new();
-        buffer.try_reserve_exact(count).map_err(Failure::runtime)?;
-        buffer.resize(count, 0.);
+    pub(super) fn mix(&mut self, rate: u32, output: &mut [f32]) -> FfiResult<()> {
         self.game
-            .mix_audio_stereo(rate, &mut buffer)
-            .map_err(Failure::runtime)?;
-        Ok(buffer)
+            .mix_audio_stereo(rate, output)
+            .map_err(Failure::runtime)
     }
 }

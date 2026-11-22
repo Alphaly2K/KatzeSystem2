@@ -34,6 +34,7 @@ const BUFFER: Status = -4;
 const RUNTIME: Status = -5;
 const REENTRANT: Status = -6;
 const INTERNAL: Status = -7;
+const DETACHED_AUDIO: u32 = 1;
 
 struct Failure(Status, String);
 type FfiResult<T> = Result<T, Failure>;
@@ -186,7 +187,7 @@ pub struct FolderPathsInput {
 #[derive(Clone, Copy)]
 pub struct CreateInfo {
     struct_size: u32,
-    reserved: u32,
+    flags: u32,
     host: *const HostCallbacks,
     startup_xml: Bytes,
     entry: Bytes,
@@ -385,7 +386,7 @@ unsafe extern "C" fn mix_stereo(handle: Handle, rate: u32, out: *mut f32, frames
         if rate == 0 {
             return Err(Failure::invalid("Sample rate must be positive"));
         }
-        let pcm = worker::call(handle, move |session| session.mix(rate, count))?;
+        let pcm = worker::mix(handle, rate, count)?;
         if count != 0 {
             unsafe { ptr::copy_nonoverlapping(pcm.as_ptr(), out, count) };
         }

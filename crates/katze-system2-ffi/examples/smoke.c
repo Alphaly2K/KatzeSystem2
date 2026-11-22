@@ -11,16 +11,25 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define BYTES(s) { (const uint8_t *)(s), sizeof(s) - 1 }
 
 static const KatzeApi *api;
+
+typedef struct MixProbe {
+    pthread_mutex_t mutex;
+    pthread_cond_t changed;
+    int presenting, mixed;
+    float pcm[2048];
+} MixProbe;
 
 typedef struct Host {
     const char *root;
     KatzeSession session;
     pthread_t worker;
     int worker_known;
+    MixProbe *mix_probe;
     size_t opened, closed;
     size_t polls, presented, readbacks;
     KatzeKeyBinding *key_bindings;
@@ -1217,6 +1226,44 @@ static void *present_until_stopped(void *context) {
     return NULL;
 }
 
+static KatzeStatus render_during_mix(uint64_t context, uint32_t purpose, const KatzeFrame *frame,
+                                      uint8_t *output, size_t size) {
+    KatzeStatus status = render(context, purpose, frame, output, size);
+    if (purpose != KATZE_RENDER_PRESENT || status != KATZE_OK) return status;
+    MixProbe *probe = host_of(context)->mix_probe;
+    struct timespec deadline;
+    assert(timespec_get(&deadline, TIME_UTC) == TIME_UTC);
+    deadline.tv_sec += 5;
+    assert(!pthread_mutex_lock(&probe->mutex));
+    probe->presenting = 1;
+    assert(!pthread_cond_signal(&probe->changed));
+    while (!probe->mixed) {
+        assert(!pthread_cond_timedwait(&probe->changed, &probe->mutex, &deadline));
+    }
+    assert(!pthread_mutex_unlock(&probe->mutex));
+    return KATZE_OK;
+}
+
+static void *mix_during_present(void *context) {
+    Host *host = context;
+    MixProbe *probe = host->mix_probe;
+    assert(!pthread_mutex_lock(&probe->mutex));
+    while (!probe->presenting) assert(!pthread_cond_wait(&probe->changed, &probe->mutex));
+    assert(!pthread_mutex_unlock(&probe->mutex));
+
+    must(api->mix_stereo(host->session, 48000, probe->pcm, sizeof(probe->pcm) / (2 * sizeof(float))));
+    assert(!pthread_mutex_lock(&probe->mutex));
+    probe->mixed = 1;
+    assert(!pthread_cond_signal(&probe->changed));
+    assert(!pthread_mutex_unlock(&probe->mutex));
+
+    float pcm[128];
+    KatzeStatus status;
+    do { status = api->mix_stereo(host->session, 48000, pcm, 64); } while (status == KATZE_OK);
+    assert(status == KATZE_E_HANDLE);
+    return NULL;
+}
+
 typedef struct TextReply {
     KatzeSession session;
     uint64_t request;
@@ -1371,6 +1418,26 @@ int main(int argc, char *argv[]) {
     assert(!memcmp(host.file, "XXSEtail", sizeof(host.file)));
     assert(host.opened == 2 && host.closed == host.opened);
     assert(host.presented && host.readbacks && host.triangles && host.polls);
+    MixProbe mix = { .mutex = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER };
+    Host detached = { .root = argv[2], .mix_probe = &mix };
+    KatzeHost detached_services = services;
+    detached_services.context = (uint64_t)(uintptr_t)&detached;
+    detached_services.render = render_during_mix;
+    KatzeCreateInfo detached_create = create;
+    detached_create.host = &detached_services;
+    detached_create.flags = KATZE_CREATE_DETACHED_AUDIO;
+    must(api->create(&detached_create, &detached.session));
+    assert(!pthread_create(&caller, NULL, step_on_host_thread, &detached));
+    assert(!pthread_join(caller, NULL));
+    assert(!pthread_create(&caller, NULL, mix_during_present, &detached));
+    must(api->present(detached.session));
+    must(api->destroy(detached.session));
+    assert(!pthread_join(caller, NULL));
+    assert(!memcmp(mix.pcm, pcm, sizeof(pcm)));
+    assert(detached.opened == 2 && detached.closed == detached.opened);
+    assert(!pthread_cond_destroy(&mix.changed));
+    assert(!pthread_mutex_destroy(&mix.mutex));
+
     Host playback = { .root = argv[2] };
     KatzeHost movie_services = services;
     movie_services.context = (uint64_t)(uintptr_t)&playback;
@@ -1394,6 +1461,7 @@ int main(int argc, char *argv[]) {
     };
     movie_create.movie = &movie;
     movie_create.window = &movie_window;
+    movie_create.flags = KATZE_CREATE_DETACHED_AUDIO;
     must(api->create(&movie_create, &playback.session));
     nonzero = 0;
     for (uint32_t tick = 1; tick <= 20; ++tick) {
@@ -1858,6 +1926,6 @@ int main(int argc, char *argv[]) {
 #else
     assert(!dlclose(library));
 #endif
-    puts("C host: version negotiation, thread isolation, saves, file output, directory expansion, archive export, readback, movie, PCM, particles, models, image cursor, window requests and state, system requests, clipboard, text entry, input bindings, sequence capture and shutdown passed");
+    puts("C host: version negotiation, thread isolation, saves, file output, directory expansion, archive export, readback, movie, session and detached PCM, particles, models, image cursor, window requests and state, system requests, clipboard, text entry, input bindings, sequence capture and shutdown passed");
     return 0;
 }
