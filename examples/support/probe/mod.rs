@@ -46,18 +46,35 @@ pub(super) fn submit_sequence(
     }
 }
 
-#[derive(Default)]
 pub(super) struct AudioStats {
     frames: u64,
     nonzero_frames: u64,
     peak: f32,
     first: Option<u32>,
     last: Option<u32>,
+    checksum: u64,
+}
+
+impl Default for AudioStats {
+    fn default() -> Self {
+        Self {
+            frames: 0,
+            nonzero_frames: 0,
+            peak: 0.,
+            first: None,
+            last: None,
+            checksum: 0xcbf29ce484222325,
+        }
+    }
 }
 
 impl AudioStats {
     pub(super) fn add(&mut self, round: u32, pcm: &[f32]) {
         for frame in pcm.chunks_exact(2) {
+            for &sample in frame {
+                self.checksum =
+                    (self.checksum ^ u64::from(sample.to_bits())).wrapping_mul(0x100000001b3);
+            }
             let peak = frame[0].abs().max(frame[1].abs());
             self.peak = self.peak.max(peak);
             self.frames += 1;
@@ -71,8 +88,8 @@ impl AudioStats {
 
     pub(super) fn report(&self) {
         println!(
-            "PCM rate=48000 frames={} nonzero_frames={} peak={} first_round={:?} last_round={:?}",
-            self.frames, self.nonzero_frames, self.peak, self.first, self.last,
+            "PCM rate=48000 frames={} nonzero_frames={} peak={} first_round={:?} last_round={:?} checksum={:016x}",
+            self.frames, self.nonzero_frames, self.peak, self.first, self.last, self.checksum,
         );
     }
 }
