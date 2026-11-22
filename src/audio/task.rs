@@ -820,6 +820,10 @@ mod tests {
         mixer.render(8, &mut output).unwrap();
         assert_eq!(output, [0.125; 2]);
         drop(mixer);
+        assert!(sound.channel(0).unwrap().is_playing());
+        let mut tail = [0.0; 8];
+        sound.mix_stereo(8, &mut tail).unwrap();
+        assert_eq!(tail, [0.25, 0.25, 0.375, 0.375, 0.25, 0.25, 0.0, 0.0]);
         assert!(!sound.channel(0).unwrap().is_playing());
     }
 
