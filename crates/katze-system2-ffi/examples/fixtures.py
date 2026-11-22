@@ -109,9 +109,11 @@ ordinary_model = b"".join([
     native(906, 4, 80, 1), native(906, 4, 112, 0),
     native(1027, 4, 96), instruction(0x26, 4),
     native(1028, 4), instruction(0x26, 8), native(1047, 4), native(1048, 4),
-    native(910, 4, 7, 16, 20, 24), instruction(0x3B),
+    native(910, 4, 7, 16, 20, 24),
+    native(917, 4, 128, 0x80000001), native(926, 4, 144), native(917, 4, 144, 0),
+    instruction(0x3B),
 ])
-(root / "model-ordinary.kcs").write_bytes(kcs(ordinary_model, [(64, b"actor"), (80, b"model,1,0,5"), (96, b"greet"), (112, b"model,1,0,6,,9")]))
+(root / "model-ordinary.kcs").write_bytes(kcs(ordinary_model, [(64, b"actor"), (80, b"model,1,0,5"), (96, b"greet"), (112, b"model,1,0,6,,9"), (128, b"5,9"), (144, b"stale")]))
 
 (root / "actor.fes").write_bytes(br"""#DEFINE
 M2PLANE actor

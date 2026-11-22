@@ -2,8 +2,10 @@ use super::{ObjectFactory, ObjectHost};
 use crate::{
     Error, Result,
     graphics::model_plane::{
-        ACTION_ACTIVE, ADVANCE_ACTION, ATTRIBUTE, BUSY, CLEAR_ACTIONS, LOAD, START_ACTION,
+        ACTION_ACTIVE, ADVANCE_ACTION, ATTRIBUTE, BUSY, CLEAR_ACTIONS, GET_DIFFERENCES, LOAD,
+        SET_DIFFERENCES, START_ACTION,
     },
+    host::model::MAX_CURRENT_DIFFERENCES_BYTES,
     kcs::{Interpreter, NativeReturn, format_string},
     read,
     runtime::kind,
@@ -70,6 +72,39 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                 )?;
                 for (destination, word) in destinations.into_iter().zip(values.chunks_exact(4)) {
                     vm.write(destination, word)?;
+                }
+                Ok(NativeReturn::Continue)
+            }
+            917 if arguments.len() == 12 => {
+                let mut keys = format_string(vm, read::u32_at(arguments, 4)?, 0)?;
+                let mode = read::u32_at(arguments, 8)?;
+                self.command_target_with_buffers(
+                    target,
+                    SET_DIFFERENCES,
+                    [mode, 0, 0],
+                    &mut CommandBuffers {
+                        data1: Some(&mut keys),
+                        ..Default::default()
+                    },
+                )?;
+                Ok(NativeReturn::Continue)
+            }
+            926 if arguments.len() == 8 => {
+                let destination = read::u32_at(arguments, 4)?;
+                vm.read(destination, 1)?;
+                let mut keys = [0; MAX_CURRENT_DIFFERENCES_BYTES + 1];
+                let len = self.command_target_with_buffers(
+                    target,
+                    GET_DIFFERENCES,
+                    [0; 3],
+                    &mut CommandBuffers {
+                        data1: Some(&mut keys),
+                        ..Default::default()
+                    },
+                )? as usize;
+                if len != 0 {
+                    let keys = read::range(&keys, 0, len)?;
+                    vm.write(destination, keys)?;
                 }
                 Ok(NativeReturn::Continue)
             }

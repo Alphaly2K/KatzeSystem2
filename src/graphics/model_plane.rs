@@ -1,7 +1,7 @@
 use super::{Drawable, Drawables, PlaneObject};
 use crate::{
     Error, Result,
-    host::model::{ModelFrame, ModelPlayer, ModelSelection},
+    host::model::{MAX_CURRENT_DIFFERENCES_BYTES, ModelFrame, ModelPlayer, ModelSelection},
     kcs::{Host, Interpreter},
     runtime::TaskObject,
     task::{Command, CommandBuffers, CommandOutcome, Control, TaskClock},
@@ -10,6 +10,8 @@ use crate::{
 pub(crate) const LOAD: u32 = 533;
 pub(crate) const BUSY: u32 = 537;
 pub(crate) const ATTRIBUTE: u32 = 538;
+pub(crate) const SET_DIFFERENCES: u32 = 542;
+pub(crate) const GET_DIFFERENCES: u32 = 543;
 pub(crate) const CLEAR_ACTIONS: u32 = 559;
 pub(crate) const START_ACTION: u32 = 560;
 pub(crate) const ADVANCE_ACTION: u32 = 561;
@@ -173,6 +175,34 @@ impl TaskObject for ModelPlane {
                 for (word, value) in bytes.chunks_exact_mut(4).zip(values) {
                     word.copy_from_slice(&value.to_le_bytes());
                 }
+            }
+            SET_DIFFERENCES => {
+                if let Some(player) = &mut self.player {
+                    let keys = buffers
+                        .data1
+                        .as_deref()
+                        .map(crate::resource::terminated)
+                        .ok_or_else(|| Error::new(0, "缺少模型差分参数"))?;
+                    player.set_differences(keys, command.data[0])?;
+                }
+            }
+            GET_DIFFERENCES => {
+                let Some(destination) = buffers.data1.as_deref_mut() else {
+                    return Ok(CommandOutcome::finished(false));
+                };
+                let keys = match &mut self.player {
+                    Some(player) => player.current_differences()?,
+                    None => Vec::new(),
+                };
+                if keys.len() > MAX_CURRENT_DIFFERENCES_BYTES
+                    || keys.len() >= destination.len()
+                    || keys.contains(&0)
+                {
+                    return Err(Error::new(0, "无效的当前模型差分键"));
+                }
+                destination[..keys.len()].copy_from_slice(&keys);
+                destination[keys.len()] = 0;
+                *output = (keys.len() + 1) as u32;
             }
             START_ACTION => {
                 if let Some(player) = &mut self.player {

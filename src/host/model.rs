@@ -82,7 +82,20 @@ pub trait ModelServices {
 /// Maximum byte length of a body option string, excluding the trailing NUL.
 pub const MAX_BODY_OPTIONS_BYTES: usize = 0x2ff;
 
+/// Maximum byte length of a current difference key list, excluding the trailing NUL.
+pub const MAX_CURRENT_DIFFERENCES_BYTES: usize = 0x7ff;
+
 pub trait ModelPlayer {
+    /// Apply difference keys in the script encoding. The mode is the script's DWORD.
+    fn set_differences(&mut self, _keys: &[u8], _mode: u32) -> Result<()> {
+        Ok(())
+    }
+
+    /// Return the currently selected difference keys separated by commas, without a trailing NUL.
+    fn current_differences(&mut self) -> Result<Vec<u8>> {
+        Ok(Vec::new())
+    }
+
     /// Query three signed components from the current model's attribute table.
     fn attribute(&mut self, _index: u32) -> Result<Option<[i32; 3]>> {
         Ok(None)

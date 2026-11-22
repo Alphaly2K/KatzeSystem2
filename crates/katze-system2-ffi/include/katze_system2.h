@@ -325,6 +325,12 @@ typedef struct KatzeModelHost {
     KatzeStatus (*start_action)(uint64_t context, uint64_t token, KatzeBytes name);
     KatzeStatus (*action_active)(uint64_t context, uint64_t token);
     KatzeStatus (*attribute)(uint64_t context, uint64_t token, uint32_t index, int32_t out[3]);
+    /* Optional difference controls. keys uses the script encoding and mode is
+     * passed through from the script. ABSENT skips the update or returns an
+     * empty selection. Return comma-separated keys, at most 2047 bytes without
+     * NUL. Keep the output bytes valid until the next model callback. */
+    KatzeStatus (*set_differences)(uint64_t context, uint64_t token, KatzeBytes keys, uint32_t mode);
+    KatzeStatus (*current_differences)(uint64_t context, uint64_t token, KatzeBytes *out);
 } KatzeModelHost;
 
 /* toggle_fullscreen, minimize and confirm_close are required. Write the

@@ -381,6 +381,24 @@ static KatzeStatus model_attribute(uint64_t context, uint64_t token, uint32_t in
     return KATZE_OK;
 }
 
+static KatzeStatus set_model_differences(uint64_t context, uint64_t token, KatzeBytes keys,
+                                         uint32_t mode) {
+    Host *host = host_of(context);
+    assert(token == 17);
+    if (host->model_controls++ == 5) {
+        assert(mode == UINT32_C(0x80000001) && name_is(keys, "5,9"));
+    } else {
+        assert(host->model_controls == 8 && mode == 0 && name_is(keys, "4,2"));
+    }
+    return KATZE_OK;
+}
+
+static KatzeStatus current_model_differences(uint64_t context, uint64_t token, KatzeBytes *out) {
+    assert(token == 17 && host_of(context)->model_controls++ == 6);
+    *out = (KatzeBytes)BYTES("4,2");
+    return KATZE_OK;
+}
+
 static KatzeStatus set_model_options(uint64_t context, uint64_t token, KatzeBytes options, uint32_t transition) {
     Host *host = host_of(context);
     assert(transition == (host->model_controls == 4 ? 1u : 0u));
@@ -1005,6 +1023,8 @@ int main(int argc, char *argv[]) {
     actor_model.advance_action = advance_model_action;
     actor_model.clear_actions = clear_model_actions;
     actor_model.attribute = model_attribute;
+    actor_model.set_differences = set_model_differences;
+    actor_model.current_differences = current_model_differences;
     KatzeCreateInfo actor_create = model_create;
     actor_create.host = &actor_services;
     actor_create.entry = (KatzeBytes)BYTES("model-ordinary");
@@ -1016,7 +1036,7 @@ int main(int argc, char *argv[]) {
         must(api->step(actor.session, &time, &flags));
         must(api->present(actor.session));
     }
-    assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 5 && actor.model_presented > 0);
+    assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 8 && actor.model_presented > 0);
     must(api->destroy(actor.session));
     assert(actor.model_closed == 1 && actor.opened == actor.closed);
     Host window = { .root = argv[2] };

@@ -4,8 +4,8 @@ use katze_system2::{
     host::{
         graphics::Surface,
         model::{
-            MAX_BODY_OPTIONS_BYTES, ModelFrame, ModelPlayer, ModelSelection, ModelServices,
-            ModelSetting,
+            MAX_BODY_OPTIONS_BYTES, MAX_CURRENT_DIFFERENCES_BYTES, ModelFrame, ModelPlayer,
+            ModelSelection, ModelServices, ModelSetting,
         },
         resources::ResourceServices,
         storage::SharedSource,
@@ -69,6 +69,8 @@ pub struct ModelHostCallbacks {
     start_action: Option<unsafe extern "C" fn(u64, u64, Bytes) -> Status>,
     action_active: Option<ActionControl>,
     attribute: Option<unsafe extern "C" fn(u64, u64, u32, *mut i32) -> Status>,
+    set_differences: Option<SetOptions>,
+    current_differences: Option<unsafe extern "C" fn(u64, u64, *mut Bytes) -> Status>,
 }
 
 #[derive(Clone, Copy)]
@@ -195,6 +197,32 @@ struct Player {
 }
 
 impl ModelPlayer for Player {
+    fn set_differences(&mut self, keys: &[u8], mode: u32) -> Result<()> {
+        let callbacks = self.services.callbacks;
+        if let Some(callback) = callbacks.set_differences {
+            let status = unsafe { callback(callbacks.context, self.token, Bytes::of(keys), mode) };
+            available(status, "set differences")?;
+        }
+        Ok(())
+    }
+
+    fn current_differences(&mut self) -> Result<Vec<u8>> {
+        let callbacks = self.services.callbacks;
+        let Some(callback) = callbacks.current_differences else {
+            return Ok(Vec::new());
+        };
+        let mut output = Bytes::default();
+        let status = unsafe { callback(callbacks.context, self.token, &mut output) };
+        if !available(status, "current differences")? {
+            return Ok(Vec::new());
+        }
+        if output.len > MAX_CURRENT_DIFFERENCES_BYTES {
+            return Err(Error::new(0, "Host model current differences are too long"));
+        }
+        unsafe { output.copy() }
+            .map_err(|_| Error::new(0, "Invalid host model current differences"))
+    }
+
     fn attribute(&mut self, index: u32) -> Result<Option<[i32; 3]>> {
         let Some(callback) = self.services.callbacks.attribute else {
             return Ok(None);
