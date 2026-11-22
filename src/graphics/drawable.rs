@@ -30,6 +30,7 @@ pub struct Drawable {
     pub(super) bounds: [[f32; 3]; 2],
     pub(super) color: u32,
     pub(super) color_enabled: u32,
+    pub(super) model_tone: Option<[u32; 3]>,
     pub(super) display: u32,
     pub(super) blend_mode: u32,
     pub(super) camera_id: u32,
@@ -49,6 +50,7 @@ impl Default for Drawable {
             bounds: [[0.0; 3]; 2],
             color: u32::MAX,
             color_enabled: 0,
+            model_tone: None,
             display: 0,
             blend_mode: 0,
             camera_id: 0,
@@ -224,13 +226,23 @@ impl Drawable {
             let point = self
                 .transform
                 .transform_point_with_wave(vertex.position, parent, wave);
+            let mut color = if self.color_enabled != 0 {
+                self.color
+            } else {
+                vertex.color
+            };
+            if let Some(tone) = self.model_tone {
+                let [alpha, red, green, blue] = color.to_be_bytes();
+                let [red, green, blue] = std::array::from_fn(|channel| {
+                    let original = [red, green, blue][channel];
+                    let factor = tone[channel].wrapping_mul(255) / 100;
+                    (factor.wrapping_mul(u32::from(original)) / 255).min(255) as u8
+                });
+                color = u32::from_be_bytes([alpha, red, green, blue]);
+            }
             Vertex {
                 position: [point[0], point[1], point[2]],
-                color: if self.color_enabled != 0 {
-                    self.color
-                } else {
-                    vertex.color
-                },
+                color,
             }
         }))
     }

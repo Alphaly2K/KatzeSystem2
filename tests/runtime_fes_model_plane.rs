@@ -869,6 +869,11 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
         }
         instruction(0x2b, &[(3, 910), (3, 20)]);
     }
+    instruction(0x25, &[(0x13, 0)]);
+    for channel in [200, 25, 0] {
+        instruction(0x25, &[(3, channel)]);
+    }
+    instruction(0x2b, &[(3, 919), (3, 16)]);
     for action in [1047, 1048] {
         instruction(0x25, &[(0x13, 0)]);
         instruction(0x2b, &[(3, action), (3, 4)]);
@@ -920,12 +925,20 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
         ]
     );
     runtime.drawables_mut().set_position(id, [10., 20., 0.]);
+    runtime.drawables_mut().set_color(id, 0xff40_c864, 1);
     runtime.host_mut().system_time_ms = 23;
     runtime.update(2, 1)?;
     let drawable = runtime.drawables().get(id).unwrap();
     assert_eq!(drawable.bounds(), [[-2., -3., 0.], [6., 9., 0.]]);
     assert_eq!(drawable.transform().position(), [10., 20., 0.]);
     assert!(events.borrow().contains(&Event::Frame(23)));
+    assert_eq!(
+        drawable
+            .transformed_triangle(0, *Transform::default().matrix())
+            .unwrap()[0]
+            .color,
+        0xff80_3100,
+    );
     runtime.drawing_mut().target = Some(RenderTarget::new([64; 2])?);
     runtime.drawing_mut().enabled = true;
     let mut output = RenderTarget::new([64; 2])?;
@@ -935,7 +948,7 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
         *Transform::default().matrix(),
         TextureFilter::Point,
     )?);
-    assert_eq!(output.pixel(8, 17), Some(0xff40_2010));
+    assert_eq!(output.pixel(8, 17), Some(0xff20_0600));
 
     runtime.dispatch_command(
         0,

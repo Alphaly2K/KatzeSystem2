@@ -20,6 +20,7 @@ pub(crate) const SCALE_DIFFERENCE_SPEED: u32 = 539;
 pub(crate) const SCALE_DIFFERENCE_VALUE: u32 = 541;
 pub(crate) const SET_DIFFERENCES: u32 = 542;
 pub(crate) const GET_DIFFERENCES: u32 = 543;
+pub(crate) const SET_TONE: u32 = 545;
 pub(crate) const CLEAR_ACTIONS: u32 = 559;
 pub(crate) const START_ACTION: u32 = 560;
 pub(crate) const ADVANCE_ACTION: u32 = 561;
@@ -240,6 +241,23 @@ impl TaskObject for ModelPlane {
                 destination[..keys.len()].copy_from_slice(&keys);
                 destination[keys.len()] = 0;
                 *output = (keys.len() + 1) as u32;
+            }
+            SET_TONE => {
+                let rgb = buffers
+                    .data1
+                    .as_deref()
+                    .ok_or_else(|| Error::new(0, "缺少模型色调参数"))?;
+                let tone = [
+                    read::u32_at(rgb, 0)?,
+                    read::u32_at(rgb, 4)?,
+                    read::u32_at(rgb, 8)?,
+                ];
+                if let Some(drawable) = host
+                    .drawables()
+                    .and_then(|drawables| drawables.entries.get_mut(&self.plane.id()))
+                {
+                    drawable.model_tone = (tone != [100; 3]).then_some(tone);
+                }
             }
             START_ACTION => {
                 if let Some(player) = &mut self.player {

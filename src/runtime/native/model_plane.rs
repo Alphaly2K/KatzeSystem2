@@ -4,7 +4,7 @@ use crate::{
     graphics::model_plane::{
         ACTION_ACTIVE, ADVANCE_ACTION, ATTRIBUTE, BUSY, CLEAR_ACTIONS, CLEAR_EFFECTS,
         GET_DIFFERENCES, LOAD, SCALE_DIFFERENCE_SPEED, SCALE_DIFFERENCE_VALUE, SET_DIFFERENCES,
-        SET_EFFECTS_MODE, START_ACTION,
+        SET_EFFECTS_MODE, SET_TONE, START_ACTION,
     },
     host::model::MAX_CURRENT_DIFFERENCES_BYTES,
     kcs::{Interpreter, NativeReturn, format_string},
@@ -103,6 +103,20 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                     [mode, 0, 0],
                     &mut CommandBuffers {
                         data1: Some(&mut keys),
+                        ..Default::default()
+                    },
+                )?;
+                Ok(NativeReturn::Continue)
+            }
+            919 if arguments.len() == 16 => {
+                let mut rgb = [0; 12];
+                rgb.copy_from_slice(&arguments[4..]);
+                self.command_target_with_buffers(
+                    target,
+                    SET_TONE,
+                    [0; 3],
+                    &mut CommandBuffers {
+                        data1: Some(&mut rgb),
                         ..Default::default()
                     },
                 )?;
