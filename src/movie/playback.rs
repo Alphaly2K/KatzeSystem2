@@ -249,12 +249,12 @@ impl Player {
         if !seconds.is_finite() || seconds < 0. {
             return Err(Error::new(0, "电影时钟增量无效"));
         }
-        if self.shared.metadata.sample_rate == 0 {
+        {
             let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(error) = &state.error {
                 return Err(error.clone());
             }
-            if state.playing {
+            if self.shared.metadata.sample_rate == 0 && state.playing {
                 state.clock += seconds;
                 finish(&mut state);
                 self.shared.changed.notify_all();

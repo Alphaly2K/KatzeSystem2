@@ -30,6 +30,7 @@ pub enum AdvanceError {
     /// The failed and remaining language requests are retained; task updates have not run.
     LanguageRefresh(Error),
     /// Updating movie playback failed before the task update.
+    /// The failed movie is stopped. Its handle remains available for script cleanup or replay.
     MovieUpdate(Error),
     /// Updating the task tree failed. Earlier work in the update may have taken effect.
     TaskUpdate(Error),

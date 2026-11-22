@@ -25,7 +25,11 @@ impl Movie {
     pub fn advance(&mut self, now: u32) -> Result<()> {
         let elapsed = now.wrapping_sub(self.tick);
         self.tick = now;
-        self.player.advance(elapsed as f64 / 1000.)
+        if let Err(error) = self.player.advance(elapsed as f64 / 1000.) {
+            let _ = self.player.stop();
+            return Err(error);
+        }
+        Ok(())
     }
 
     fn compose(&mut self, size: [u32; 2], filter: TextureFilter) -> Result<Option<DrawList>> {

@@ -136,20 +136,27 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
             storage::SharedSource,
         },
         movie::Player,
+        session::FrameTime,
     };
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    struct Factory(AtomicBool);
+    struct Factory {
+        fail: AtomicBool,
+        fail_at: f64,
+    }
     impl MovieDecoderFactory for Factory {
         fn open(&self, _: SharedSource) -> Result<Box<dyn MovieDecoder>> {
             Ok(Box::new(Clip {
-                fail: self.0.swap(false, Ordering::Relaxed),
+                fail_at: self
+                    .fail
+                    .swap(false, Ordering::Relaxed)
+                    .then_some(self.fail_at),
                 time: 0.,
             }))
         }
     }
     struct Clip {
-        fail: bool,
+        fail_at: Option<f64>,
         time: f64,
     }
     impl MovieDecoder for Clip {
@@ -169,17 +176,18 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
             Ok(())
         }
         fn advance(&mut self, seconds: f64) -> Result<MovieDecoded> {
-            if self.fail {
+            if self.fail_at.is_some_and(|at| self.time + 1e-9 >= at) {
                 return Err(Error::new(7, "synthetic decode failure"));
             }
+            let timestamp = self.time;
             self.time += seconds;
             Ok(MovieDecoded {
                 video: Some(MovieFrame {
-                    time: 0.,
+                    time: timestamp,
                     surface: Surface::from_bgra([1, 1], vec![0x53, 0x24, 0x14, 0xff])?,
                 }),
                 audio: None,
-                ended: true,
+                ended: self.fail_at.is_none(),
             })
         }
     }
@@ -188,7 +196,10 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
         for stop_before_retry in [false, true] {
             let mut player = Player::with_decode_mode(
                 Arc::new(vec![0]),
-                Arc::new(Factory(AtomicBool::new(true))),
+                Arc::new(Factory {
+                    fail: AtomicBool::new(true),
+                    fail_at: 0.,
+                }),
                 mode,
             )?;
             assert_eq!(player.play(1).unwrap_err().offset, 7);
@@ -207,6 +218,43 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
             assert!(!player.is_playing()?);
         }
     }
+
+    let mut code = Vec::new();
+    call(&mut code, 265, &[64], false);
+    instruction(&mut code, 0x26, &[0]);
+    call(&mut code, 266, &[1], true);
+    call(&mut code, 65, &[], false);
+    call(&mut code, 269, &[], true);
+    instruction(&mut code, 0x26, &[4]);
+    call(&mut code, 266, &[1], true);
+    instruction(&mut code, 0x26, &[8]);
+    call(&mut code, 65, &[], false);
+    call(&mut code, 268, &[], true);
+    instruction(&mut code, 0x3b, &[]);
+    let mut runtime = setup(code, 4096, b"clip_%u[G128].mpg\0");
+    runtime.set_media_decode_mode(DecodeMode::Inline);
+    runtime.set_movie_decoder_factory(Factory {
+        fail: AtomicBool::new(true),
+        fail_at: 0.15,
+    });
+    let frame = |tick| FrameTime {
+        tick,
+        increment: 1,
+        system_time_ms: tick * 100,
+    };
+
+    runtime.advance(frame(0))?;
+    assert!(runtime.has_exclusive_movie());
+    let error = runtime.advance(frame(1)).unwrap_err();
+    assert_eq!(error.offset, 7);
+    assert_eq!(error.message, "synthetic decode failure");
+    assert!(runtime.has_exclusive_movie());
+    runtime.advance(frame(1))?;
+    assert_eq!(word(&runtime, 4), 0);
+    assert_eq!(word(&runtime, 8), 1);
+    runtime.advance(frame(2))?;
+    assert!(!runtime.has_exclusive_movie());
+    assert!(runtime.drawing().enabled);
     Ok(())
 }
 

@@ -56,7 +56,7 @@ KATZE_PARTICLE_HOST="$PWD/particle-host.exe" cargo run --release --example runpr
 
 调用 `advance(FrameTime { tick, increment, system_time_ms })` 推进一轮。`tick` 为游戏逻辑时钟（通常每秒 60 个单位），`increment` 是本轮传给任务的逻辑增量，`system_time_ms` 为可回绕的系统毫秒计数。先处理上一轮语言请求，再推进媒体和任务。语言刷新失败时保留失败项及后续请求，已成功应用的界面刷新在下一次成功推进时报告。
 
-`GameRuntime::advance` 使用 `session::AdvanceError` 区分语言、电影、任务和配置通知错误，`diagnostic()` 返回原始诊断。`LanguageRefresh` 可在资源恢复后重新尝试，失败的调用尚未推进任务。`ConfigurationNotification` 会在下一次完成语言和电影阶段后继续通知已推进轮次的剩余对象。`TaskUpdate` 可能已经改动状态，宿主应按诊断处理。任务工具的 `Runtime::advance` 和 `update` 仍返回原始 `Error`。
+`GameRuntime::advance` 使用 `session::AdvanceError` 区分语言、电影、任务和配置通知错误，`diagnostic()` 返回原始诊断。`LanguageRefresh` 可在资源恢复后重新尝试，失败的调用尚未推进任务。`MovieUpdate` 在推进任务前停止出错的电影并返回原始诊断。下一次推进时脚本可用原句柄重播或释放电影。`ConfigurationNotification` 会在下一次完成语言和电影阶段后继续通知已推进轮次的剩余对象。`TaskUpdate` 可能已经改动状态，宿主应按诊断处理。任务工具的 `Runtime::advance` 和 `update` 仍返回原始 `Error`。
 
 `FrameOutcome::Running { interface_language_refreshed }` 表示本轮成功。标志为真时，窗口宿主可以通过 `string_tables` 更新界面译文，再消费绘制和声音输出。`FrameOutcome::Exited` 表示根任务已退出，应结束会话循环；再次调用 `advance` 仍返回 `Exited`。需要自定义结构的调用方仍可用 `Runtime::new` 和 `update`。
 
