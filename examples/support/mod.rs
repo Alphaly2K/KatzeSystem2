@@ -122,6 +122,7 @@ fn name_score(name: &[u8]) -> i32 {
     for extension in [
         b".kcs".as_slice(),
         b".cst",
+        b".fes",
         b".hg3",
         b".ogg",
         b".xml",
@@ -714,6 +715,7 @@ mod archive_tests {
             decode(b"A_07/bCd.Hg3", 14),
             decode(b"a_07/BcD.hg3", 5),
             decode(b"A_08/bCd.Hg3", 14),
+            decode(b"scene_02.fes", 4),
             b"314.159".to_vec(),
             decode(b"\xc3\xa9.XyZ", 3),
             decode(b"\xffA\xe7\x8cB.ogg", 11),
@@ -735,6 +737,7 @@ mod archive_tests {
             cipher.encrypt_block(block.into());
         }
         let archive = Archive::from_source(Arc::new(data)).unwrap();
+        assert!(archive.entries().any(|(name, ..)| name == "scene_02.fes"));
         let mut requests = vec![
             "missing.hg3".to_string(),
             "314.159".to_string(),
