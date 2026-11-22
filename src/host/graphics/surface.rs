@@ -27,6 +27,15 @@ impl Surface {
         Ok(Self { size, pixels })
     }
 
+    /// 接收从上到下排列的 RGBA8 像素并原地转为 BGRA8，保留 Alpha。
+    pub fn from_rgba(size: [u32; 2], pixels: Vec<u8>) -> Result<Self> {
+        let mut surface = Self::from_bgra(size, pixels)?;
+        for pixel in surface.pixels.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+        Ok(surface)
+    }
+
     pub fn size(&self) -> [u32; 2] {
         self.size
     }

@@ -10,14 +10,15 @@ use std::sync::Arc;
 #[test]
 fn affine_uvs_keep_exact_texel_boundaries_across_both_halves_of_a_quad() {
     let image = Arc::new(
-        Surface::from_bgra(
+        Surface::from_rgba(
             [8, 8],
-            (0..64u32)
-                .flat_map(|i| (0xff000000 | ((i % 8) * 31) | (((i / 8) * 31) << 8)).to_le_bytes())
+            (0..64u8)
+                .flat_map(|i| [0, (i / 8) * 31, (i % 8) * 31, 255])
                 .collect(),
         )
         .unwrap(),
     );
+    assert_eq!(image.pixel(3, 6), Some(0xff00_ba5d));
     let vertices = [[-0.5, -0.5], [7.5, -0.5], [-0.5, 5.5], [7.5, 5.5]].map(|p| ProjectedVertex {
         position: [p[0], p[1], 0.5],
         rhw: 1.,
