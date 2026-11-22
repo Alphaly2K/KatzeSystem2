@@ -7,7 +7,7 @@
 #include <string.h>
 #include <windows.h>
 
-#define ABI_2_1 0x00020001u
+#define ABI_2_0 0x00020000u
 #define ABI_2_2 0x00020002u
 #define MESH_WORDS 37u
 #define MAX_QUADS 262144u
@@ -202,7 +202,7 @@ int wmain(int argc, wchar_t **argv) {
     MakeInstance make = (MakeInstance)GetProcAddress(module, "MakeInstance");
     ReleaseInstance release = (ReleaseInstance)GetProcAddress(module, "ReleaseInstance");
     uint32_t abi = version ? version() : 0;
-    if (!type || !make || !release || type() != 1 || (abi != ABI_2_1 && abi != ABI_2_2)) {
+    if (!type || !make || !release || type() != 1 || abi < ABI_2_0 || abi > ABI_2_2) {
         FreeLibrary(module);
         return announce(0) ? 0 : 3;
     }
