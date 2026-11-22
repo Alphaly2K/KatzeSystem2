@@ -150,7 +150,7 @@ fn probe(source: SharedSource) -> Result<(MovieMetadata, [u32; 2])> {
         "ffprobe",
         Command::new("ffprobe").args([
             "-v", "error", "-protocol_whitelist", "pipe", "-i", "pipe:0",
-            "-show_entries", "stream=codec_type,width,height,avg_frame_rate,r_frame_rate,sample_rate:format=duration",
+            "-show_entries", "stream=codec_type,width,height,avg_frame_rate,r_frame_rate,sample_rate,duration:format=duration",
             "-of", "xml",
         ]),
         source,
@@ -203,12 +203,18 @@ fn read_metadata(xml: &str) -> Result<(MovieMetadata, [u32; 2])> {
         .map(|audio| number(audio, "sample_rate"))
         .transpose()?
         .unwrap_or(0);
-    let duration = root
-        .children()
-        .find(|n| n.has_tag_name("format"))
-        .and_then(|n| n.attribute("duration"))
-        .and_then(|n| n.parse::<f64>().ok())
-        .filter(|&n| n.is_finite() && n >= 0.)
+    let duration = |node: roxmltree::Node<'_, '_>| {
+        node.attribute("duration")?
+            .parse::<f64>()
+            .ok()
+            .filter(|&n| n.is_finite() && n >= 0.)
+    };
+    let duration = duration(video)
+        .or_else(|| {
+            root.children()
+                .find(|n| n.has_tag_name("format"))
+                .and_then(duration)
+        })
         .unwrap_or(0.);
     Ok((
         MovieMetadata {
@@ -389,5 +395,28 @@ impl MovieDecoder for Decoder {
             audio,
             ended,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_metadata;
+
+    #[test]
+    fn movie_duration_prefers_the_video_stream_to_the_container() {
+        for (video_duration, container_duration, expected) in
+            [("0.4", "1", 0.4), ("N/A", "1", 1.), ("NaN", "-1", 0.)]
+        {
+            let xml = format!(
+                r#"<ffprobe>
+                    <streams>
+                        <stream codec_type="video" width="64" height="48" avg_frame_rate="10/1" duration="{video_duration}"/>
+                        <stream codec_type="audio" sample_rate="48000" duration="1"/>
+                    </streams>
+                    <format duration="{container_duration}"/>
+                </ffprobe>"#,
+            );
+            assert_eq!(read_metadata(&xml).unwrap().0.duration, expected);
+        }
     }
 }
