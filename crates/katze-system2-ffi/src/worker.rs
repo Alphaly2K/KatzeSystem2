@@ -11,6 +11,17 @@ use std::{
 type Job = Box<dyn FnOnce(&mut Session) + Send>;
 type Audio = Arc<Mutex<Option<Mixer>>>;
 
+struct SessionMixer(Option<Audio>);
+
+impl Drop for SessionMixer {
+    fn drop(&mut self) {
+        if let Some(audio) = &self.0 {
+            // Drain a mix already in progress before dropping the session callbacks.
+            audio.lock().unwrap_or_else(|e| e.into_inner()).take();
+        }
+    }
+}
+
 struct Worker {
     queue: mpsc::Sender<Job>,
     thread: JoinHandle<()>,
@@ -56,15 +67,11 @@ pub(super) fn start(
             SESSION_THREAD.set(true);
             match make() {
                 Ok((mut session, mixer)) => {
-                    let audio = mixer.map(|mixer| Arc::new(Mutex::new(Some(mixer))));
-                    if ready.send(Ok(audio.clone())).is_ok() {
+                    let audio = SessionMixer(mixer.map(|mixer| Arc::new(Mutex::new(Some(mixer)))));
+                    if ready.send(Ok(audio.0.clone())).is_ok() {
                         for job in jobs {
                             job(&mut session);
                         }
-                    }
-                    if let Some(audio) = audio {
-                        // Drain a mix already in progress before releasing the session callbacks.
-                        audio.lock().unwrap_or_else(|e| e.into_inner()).take();
                     }
                 }
                 Err(error) => {
@@ -154,4 +161,23 @@ pub(super) fn stop(handle: Handle) -> FfiResult<()> {
         .ok_or_else(Failure::bad_handle)?;
     drop(queue);
     thread.join().map_err(|_| Failure::worker_stopped())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use katze_system2::audio::SoundState;
+
+    #[test]
+    fn session_unwind_disconnects_the_detached_mixer() {
+        let mut sound = SoundState::default();
+        let audio = Arc::new(Mutex::new(Some(sound.connect_output().unwrap())));
+        let worker_audio = Arc::clone(&audio);
+        let thread = thread::spawn(move || {
+            let _audio = SessionMixer(Some(worker_audio));
+            panic!("synthetic session failure");
+        });
+        assert!(thread.join().is_err());
+        assert!(audio.lock().unwrap().is_none());
+    }
 }
