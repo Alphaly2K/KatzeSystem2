@@ -1062,6 +1062,14 @@ static KatzeStatus toggle_fullscreen(uint64_t context, uint32_t *fullscreen) {
     return KATZE_OK;
 }
 
+static KatzeStatus decline_fullscreen(uint64_t context, uint32_t *fullscreen) {
+    Host *host = host_of(context);
+    assert(*fullscreen == 1);
+    *fullscreen = 0;
+    ++host->fullscreen_toggles;
+    return KATZE_ABSENT;
+}
+
 static KatzeStatus minimize(uint64_t context) {
     ++host_of(context)->minimize_calls;
     return KATZE_OK;
@@ -1549,6 +1557,29 @@ int main(int argc, char *argv[]) {
     assert(flags == KATZE_STEP_EXITED && window.minimize_calls == 1);
     must(api->destroy(window.session));
     assert(window.opened == window.closed);
+
+    Host embedded = { .root = argv[2] };
+    KatzeHost embedded_services = services;
+    embedded_services.context = (uint64_t)(uintptr_t)&embedded;
+    const KatzeWindowHost embedded_window = {
+        .struct_size = sizeof(embedded_window), .context = embedded_services.context,
+        .toggle_fullscreen = decline_fullscreen, .open_system_properties = open_system_properties,
+        .rebuild_menu = rebuild_menu, .menu_item = menu_item,
+    };
+    KatzeCreateInfo embedded_create = window_create;
+    embedded_create.host = &embedded_services;
+    embedded_create.window = &embedded_window;
+    must(api->create(&embedded_create, &embedded.session));
+    for (uint32_t tick = 1; tick <= 2; ++tick) {
+        time = (KatzeFrameTime){tick, 1, 17 * tick};
+        must(api->step(embedded.session, &time, &flags));
+        assert(!flags);
+    }
+    must(api->window_preferences(embedded.session, &preferences));
+    assert(preferences.fullscreen == 1 && embedded.fullscreen_toggles == 1);
+    assert(embedded.property_requests == 1 && embedded.menu_rebuilds == 1 && embedded.menu_items == 2);
+    must(api->destroy(embedded.session));
+    assert(embedded.opened == embedded.closed);
 
     static const KatzeBytes exit_entry = BYTES("window-exit");
     window_create.entry = exit_entry;

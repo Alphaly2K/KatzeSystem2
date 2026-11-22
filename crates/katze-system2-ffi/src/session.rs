@@ -241,7 +241,14 @@ impl Session {
                 interface_language_refreshed,
             } => {
                 self.window_closed = match &mut self.window {
-                    Some(window) => self.game.process_window_requests(window),
+                    Some(window) => {
+                        window.set_fullscreen(
+                            self.game
+                                .window_preferences()
+                                .is_some_and(|prefs| prefs.fullscreen),
+                        );
+                        self.game.process_window_requests(window)
+                    }
                     None => self.game.process_headless_window_requests(),
                 }
                 .map_err(Failure::runtime)?;

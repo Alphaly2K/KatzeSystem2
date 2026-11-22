@@ -1,6 +1,6 @@
-use super::{Failure, FfiResult, OK, Status, read_info};
+use super::{Failure, FfiResult, Status, read_info, services::callback_status};
 use katze_system2::{
-    Error, Result,
+    Result,
     host::{
         graphics::Rect,
         platform::{
@@ -92,9 +92,10 @@ pub struct WindowHostCallbacks {
 #[derive(Clone, Copy)]
 pub(super) struct Services {
     context: u64,
-    toggle_fullscreen: ToggleFullscreen,
-    minimize: WindowOperation,
-    confirm_close: ConfirmClose,
+    fullscreen: bool,
+    toggle_fullscreen: Option<ToggleFullscreen>,
+    minimize: Option<WindowOperation>,
+    confirm_close: Option<ConfirmClose>,
     raise: Option<WindowOperation>,
     open_system_properties: Option<OpenSystemProperties>,
     rebuild_menu: Option<RebuildMenu>,
@@ -107,21 +108,21 @@ impl Services {
         if info.reserved != 0 {
             return Err(Failure::invalid("Window host reserved field must be zero"));
         }
-        let (Some(toggle_fullscreen), Some(minimize), Some(confirm_close)) =
-            (info.toggle_fullscreen, info.minimize, info.confirm_close)
-        else {
-            return Err(Failure::invalid("Window host callbacks are required"));
-        };
         Ok(Self {
             context: info.context,
-            toggle_fullscreen,
-            minimize,
-            confirm_close,
+            fullscreen: false,
+            toggle_fullscreen: info.toggle_fullscreen,
+            minimize: info.minimize,
+            confirm_close: info.confirm_close,
             raise: info.raise,
             open_system_properties: info.open_system_properties,
             rebuild_menu: info.rebuild_menu,
             menu_item: info.menu_item,
         })
+    }
+
+    pub(super) fn set_fullscreen(&mut self, fullscreen: bool) {
+        self.fullscreen = fullscreen;
     }
 
     pub(super) fn dispatch_notifications(
@@ -162,33 +163,32 @@ impl Services {
 
 impl WindowServices for Services {
     fn toggle_fullscreen(&mut self) -> Result<bool> {
-        let mut fullscreen = 0;
-        let status = unsafe { (self.toggle_fullscreen)(self.context, &mut fullscreen) };
-        check_status(status, "toggle fullscreen")?;
-        Ok(fullscreen != 0)
+        if let Some(toggle) = self.toggle_fullscreen {
+            let mut fullscreen = u32::from(self.fullscreen);
+            let status = unsafe { toggle(self.context, &mut fullscreen) };
+            if callback_status(status, "toggle fullscreen")? {
+                self.fullscreen = fullscreen != 0;
+            }
+        }
+        Ok(self.fullscreen)
     }
 
     fn minimize(&mut self) -> Result<()> {
-        let status = unsafe { (self.minimize)(self.context) };
-        check_status(status, "minimize")
+        if let Some(minimize) = self.minimize {
+            callback_status(unsafe { minimize(self.context) }, "minimize")?;
+        }
+        Ok(())
     }
 
     fn raise(&mut self) -> Result<()> {
         if let Some(raise) = self.raise {
-            check_status(unsafe { raise(self.context) }, "raise window")?;
+            callback_status(unsafe { raise(self.context) }, "raise window")?;
         }
         Ok(())
     }
 
     fn confirm_close(&mut self) -> bool {
-        unsafe { (self.confirm_close)(self.context) != 0 }
-    }
-}
-
-fn check_status(status: Status, operation: &str) -> Result<()> {
-    if status == OK {
-        Ok(())
-    } else {
-        Err(Error::new(0, format!("Host {operation} returned {status}")))
+        self.confirm_close
+            .is_some_and(|confirm| unsafe { confirm(self.context) != 0 })
     }
 }

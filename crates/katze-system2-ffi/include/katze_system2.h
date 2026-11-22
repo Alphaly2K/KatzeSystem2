@@ -400,9 +400,10 @@ typedef struct KatzeModelHost {
     KatzeStatus (*set_color_filter)(uint64_t context, uint64_t token, uint32_t mode);
 } KatzeModelHost;
 
-/* toggle_fullscreen, minimize and confirm_close are required. Write the
- * effective fullscreen flag and return nonzero from confirm_close to accept.
- * An unconditional exit notification goes directly to KATZE_STEP_EXITED. */
+/* All callbacks are optional. The toggle receives the current fullscreen flag
+ * and writes the effective flag on OK. Omission or ABSENT keeps that flag.
+ * Omission or ABSENT skips minimize or raise. Return nonzero from confirm_close
+ * to accept. An unconditional exit notification goes to KATZE_STEP_EXITED. */
 typedef struct KatzeWindowHost {
     uint32_t struct_size; /* sizeof(KatzeWindowHost) */
     uint32_t reserved; /* Zero. */
