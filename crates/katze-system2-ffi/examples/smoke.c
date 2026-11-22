@@ -993,7 +993,8 @@ int main(int argc, char *argv[]) {
     if (!library) { fprintf(stderr, "%s\n", dlerror()); return 1; }
     KatzeGetApi get_api = (KatzeGetApi)dlsym(library, "katze_system2_get_api");
     assert(get_api);
-    must(get_api(KATZE_ABI_VERSION, sizeof(KatzeApi), &api));
+    /* Pin the development ABI independently of the header and library. */
+    must(get_api(0u, sizeof(KatzeApi), &api));
     assert(api->abi_version == KATZE_ABI_VERSION && api->struct_size == sizeof(*api));
     const KatzeApi *unsupported = api;
     assert(get_api(1, sizeof(KatzeApi), &unsupported) == KATZE_E_VERSION && !unsupported);

@@ -8,6 +8,7 @@
 extern "C" {
 #endif
 
+/* ABI 0 requires the header and library from the same development build. */
 #define KATZE_ABI_VERSION 0u
 #define KATZE_NO_TEXTURE UINT32_MAX
 
