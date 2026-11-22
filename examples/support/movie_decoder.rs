@@ -347,7 +347,8 @@ impl MovieDecoder for Decoder {
         let mut video = None;
         while !matches!(self.video, Track::Ended) {
             let time = self.frames as f64 * f64::from(den) / f64::from(num);
-            if time > self.time + 1e-9 {
+            // Leave a frame exactly at the step boundary for the next decode.
+            if self.frames != 0 && time + 1e-9 >= self.time {
                 break;
             }
             let mut surface = Surface::new(self.metadata.size)?;
