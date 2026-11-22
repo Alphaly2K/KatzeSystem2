@@ -34,6 +34,7 @@ def float_bits(value):
 
 root = Path(sys.argv[1])
 root.mkdir(parents=True, exist_ok=True)
+(root / "tone.ogg").write_bytes(Path(__file__).with_name("tone.ogg").read_bytes())
 code = b"".join([
     native(66, 2, 0, 64),  # Create a plane under the root, at task ID 4.
     instruction(0x26, 0),

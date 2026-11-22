@@ -1,6 +1,7 @@
 """使用 FFmpeg 生成合成信号及短来源的独立解码参考。"""
 
 from pathlib import Path
+import shutil
 import subprocess
 
 
@@ -8,7 +9,9 @@ def run(*args):
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args], check=True)
 
 
-directory = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "audio"
+repository = Path(__file__).resolve().parents[1]
+directory = repository / "tests" / "fixtures" / "audio"
+example_tone = repository / "crates" / "katze-system2-ffi" / "examples" / "tone.ogg"
 directory.mkdir(exist_ok=True)
 for name, rate, frames, signal, reference, encoder in (
     ("mono-44100", 44100, 1379, "0.35*sin(2*PI*440*n/44100)", True, "libvorbis"),
@@ -44,6 +47,8 @@ for name, rate, frames, signal, reference, encoder in (
         "-c:a", encoder, "-strict", "experimental", "-q:a", "4", "-map_metadata", "-1",
         "-fflags", "+bitexact", "-flags:a", "+bitexact", str(encoded),
     )
+    if name == "mono-44100":
+        shutil.copyfile(encoded, example_tone)
     if not reference:
         continue
     # 这两种编码配置的预滚为 128 帧；手动裁剪可保留完整的末页。

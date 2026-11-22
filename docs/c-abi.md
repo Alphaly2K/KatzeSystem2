@@ -73,7 +73,6 @@ cargo build --locked --release -p katze-system2-ffi
 binding=crates/katze-system2-ffi
 probe=target/ffi-smoke
 python3 "$binding/examples/fixtures.py" "$probe"
-cp tests/fixtures/audio/mono-44100.ogg "$probe/tone.ogg"
 case "$(uname -s)" in
   Darwin) library=target/release/libkatze_system2_ffi.dylib; dl_flag= ;;
   Linux) library=target/release/libkatze_system2_ffi.so; dl_flag=-ldl ;;
