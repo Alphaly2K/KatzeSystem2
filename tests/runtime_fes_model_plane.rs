@@ -635,6 +635,56 @@ wait 100
 }
 
 #[test]
+fn reserved_fes_model_commands_continue_without_applying_arguments() -> Result<()> {
+    let actions = b"#DEFINE
+M2PLANE actor[2]
+#OBJECT DISP
+actor 0
+#START
+actor[0] load first
+actor[1] load second
+actor m2eff ($0+=1)
+actor[0] m2att ($0+=1)
+actor m2fspeed ($0+=1)
+actor[1] m2prmscale ($0+=1)
+actor m2iner ($0+=1)
+actor[($1+=1)-1] m2enable_blink ($0+=1)
+actor m2enable_lip ($0+=1)
+actor[1] m2splay ($0+=1)
+actor m2draw ($0+=1)
+$2=7
+wait 100
+";
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let mut runtime = Runtime::new(
+        0,
+        kind::ROOT,
+        Box::new(BaseObject::new()),
+        State::new(3),
+        NoTasks,
+    );
+    runtime.set_model_services(Models {
+        events: events.clone(),
+        apply_options: true,
+    });
+    let mut scene = Scene::new(
+        Program::from_text(actions)?,
+        runtime.host().handle_allocator(),
+    )?;
+
+    assert!(runtime.update_fes_scene(0, &mut scene, 1)?);
+    assert_eq!(runtime.numbers().shared.as_slice(), &[0, 1, 7]);
+    assert_eq!(
+        *events.borrow(),
+        [
+            Event::Open(b"first".to_vec()),
+            Event::Open(b"second".to_vec())
+        ],
+    );
+    Ok(())
+}
+
+#[test]
 fn model_effect_wait_uses_media_status_even_for_hidden_planes() {
     struct TimedModels;
     impl ModelServices for TimedModels {

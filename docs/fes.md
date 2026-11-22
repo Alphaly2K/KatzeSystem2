@@ -403,6 +403,8 @@ mappedOperand = "[", integer, "]" | literal ;
 
 `object tone [red=100] [green=100] [blue=100]` 依次求值 RGB 百分比，每项只求值一次，额外参数忽略。省略银行号时依次应用到目标数组，遇空银行结束。`IMAGE`、`BUTTON` 和 `BGTABLE2` 装载单帧图像时按比例调整 32 位来源的 RGB 并保留 Alpha。`M2PLANE` 在采样模型画面前更新色调。声音对象完成参数求值后继续执行。
 
+`m2eff`、`m2att`、`m2fspeed`、`m2prmscale`、`m2iner`、`m2enable_blink`、`m2enable_lip`、`m2splay` 和 `m2draw` 是保留的对象命令。目标存在时忽略后续参数并继续脚本。
+
 `m2body [差分键]` 更新目标模型的主体差分。显式设置不同的键后，模型平面保存脚本值。省略参数重发当前保存值，未覆盖时使用当前模型选择更新时从宿主读取的默认值。同一轮同时提交主体差分和效果模式时，先发送主体差分。
 
 `m2_getconf <设置> <局部数值槽> [组名]` 读取会话的模型设置。有效槽为 0 至 511，脚本以 `\编号` 读取结果。宿主未提供值时保留原值。`m2_setconf <设置> [值] [组名]` 更新设置。`motion`、`eff_dif`、`eff_iner`、`eff_blink`、`eff_lip`、`fade` 和 `iner_enable` 的缺省写入值为 1，`interleave` 为 0，`iner_lv` 为 100。两个 `iner_` 设置需要组名。`m2_setconf reset` 由宿主恢复默认配置，`m2_resetview` 使用会话逻辑尺寸重建模型视图。

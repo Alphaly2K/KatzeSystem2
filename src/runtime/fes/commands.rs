@@ -46,7 +46,19 @@ impl Objects {
         let Some(name) = args.get(1).map(Vec::as_slice) else {
             return Ok(false);
         };
-        if !matches!(
+        let reserved_model_command = matches!(
+            name,
+            b"m2eff"
+                | b"m2att"
+                | b"m2fspeed"
+                | b"m2prmscale"
+                | b"m2iner"
+                | b"m2enable_blink"
+                | b"m2enable_lip"
+                | b"m2splay"
+                | b"m2draw"
+        );
+        let supported = matches!(
             name,
             b"disp"
                 | b"bmode"
@@ -97,7 +109,8 @@ impl Objects {
                 | b"rev"
                 | b"repeat"
                 | b"shuffle"
-        ) {
+        );
+        if !supported && !reserved_model_command {
             return Ok(false);
         }
         let mut target = interpreter.command_object_reference(&args[0], state)?;
@@ -105,6 +118,9 @@ impl Objects {
             .fallback_missing_target(interpreter, &target, &line.bytes, state)
             .map_err(|error| Error::new(line.offset + error.offset, error.message))?
         {
+            return Ok(true);
+        }
+        if reserved_model_command {
             return Ok(true);
         }
         if matches!(name, b"delay" | b"ismot") {
