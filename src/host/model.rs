@@ -42,6 +42,12 @@ pub trait ModelServices {
         Ok(())
     }
 
+    /// Reapply the current session effect settings to its live model instances.
+    /// Each instance retains its overrides.
+    fn refresh_effects(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     /// Rebuild the model view for the session's logical surface.
     fn reset_view(&mut self, _size: [u32; 2]) -> Result<()> {
         Ok(())

@@ -368,6 +368,9 @@ typedef struct KatzeModelHost {
      * all groups. Group names use the script encoding. */
     KatzeStatus (*set_inertia_group)(uint64_t context, uint64_t token, KatzeBytes group,
                                      uint32_t mode);
+    /* Reapply the current effect settings to this session's live models,
+     * preserving each model's overrides. */
+    KatzeStatus (*refresh_effects)(uint64_t context);
 } KatzeModelHost;
 
 /* toggle_fullscreen, minimize and confirm_close are required. Write the

@@ -27,6 +27,15 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                 self.model_services_available(),
             )));
         }
+        if index == 932 {
+            if !arguments.is_empty() {
+                return Err(Error::new(vm.pc, "KCS native 参数字节数不匹配"));
+            }
+            if let Some(models) = self.resources.model_services.as_deref_mut() {
+                models.refresh_effects()?;
+            }
+            return Ok(NativeReturn::Continue);
+        }
         let target = read::u32_at(arguments, 0).ok();
         let Some(target) = target.filter(|&id| {
             self.tree

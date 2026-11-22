@@ -79,6 +79,7 @@ pub struct ModelHostCallbacks {
     set_feature_mode: Option<unsafe extern "C" fn(u64, u64, u32, u32) -> Status>,
     set_waiting_motion: Option<unsafe extern "C" fn(u64, u64, Bytes) -> Status>,
     set_inertia_group: Option<unsafe extern "C" fn(u64, u64, Bytes, u32) -> Status>,
+    refresh_effects: Option<unsafe extern "C" fn(u64) -> Status>,
 }
 
 #[derive(Clone, Copy)]
@@ -146,6 +147,16 @@ impl ModelServices for Services {
     fn reset_settings(&mut self) -> Result<()> {
         if let Some(reset) = self.callbacks.reset_settings {
             available(unsafe { reset(self.callbacks.context) }, "reset settings")?;
+        }
+        Ok(())
+    }
+
+    fn refresh_effects(&mut self) -> Result<()> {
+        if let Some(refresh) = self.callbacks.refresh_effects {
+            available(
+                unsafe { refresh(self.callbacks.context) },
+                "refresh model effects",
+            )?;
         }
         Ok(())
     }

@@ -112,6 +112,11 @@ impl ModelServices for ModelHost {
         Ok(())
     }
 
+    fn refresh_effects(&mut self) -> Result<()> {
+        self.configuration.borrow_mut().settings_revision += 1;
+        Ok(())
+    }
+
     fn reset_view(&mut self, size: [u32; 2]) -> Result<()> {
         let mut config = self.configuration.borrow_mut();
         config.view = Some(size);

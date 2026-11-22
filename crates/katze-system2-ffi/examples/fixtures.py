@@ -140,7 +140,7 @@ ordinary_model = b"".join([
     instruction(0x2B, 517, 12),
     instruction(0x25, 4) + push_local(28) + instruction(0x2B, 921, 8),
     push_local(28), instruction(0x2B, 516, 4),
-    native(924, 4, 1, 5),
+    native(932), native(924, 4, 1, 5),
     instruction(0x3B),
 ])
 (root / "model-ordinary.kcs").write_bytes(kcs(ordinary_model, [
