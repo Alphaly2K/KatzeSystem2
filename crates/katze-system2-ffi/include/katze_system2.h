@@ -438,8 +438,8 @@ typedef struct KatzeNativeCall {
 /* All callbacks are optional. local_date_time returns nonzero when available.
  * weekday is Sunday (0) through Saturday (6). Open fields retain the script's
  * original bytes. The message has no UTF-16 terminator in its length.
- * OK and ABSENT both complete open and message_box. Negative statuses report
- * integration errors. The callback data can be copied before returning. */
+ * Omission, OK and ABSENT all complete open and message_box. Negative
+ * statuses report integration errors. Copy callback data before returning. */
 typedef struct KatzeSystemHost {
     uint32_t struct_size; /* sizeof(KatzeSystemHost) */
     uint32_t reserved; /* Zero. */

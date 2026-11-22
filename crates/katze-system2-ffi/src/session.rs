@@ -153,10 +153,9 @@ impl Create {
         if let Some(model) = model {
             setup.set_model_services(model);
         }
-        if let Some(system) = system {
-            system.install_native_trace(&mut setup);
-            setup.set_system_services(system);
-        }
+        let system = system.unwrap_or_default();
+        system.install_native_trace(&mut setup);
+        setup.set_system_services(system);
         let mut fonts = Fonts::new();
         fonts.set_resource_loader(move |name| host.open_font(name));
         for font in self.fonts {
@@ -184,7 +183,7 @@ pub(super) struct Session {
     game: GameRuntime,
     host: Host,
     window: Option<window::Services>,
-    system: Option<SystemHostCallbacks>,
+    system: SystemHostCallbacks,
     window_closed: bool,
     text_request: Option<Arc<str>>,
     text_request_id: u64,
@@ -219,9 +218,7 @@ impl Session {
     pub(super) fn step(&mut self, time: FrameTime) -> FfiResult<u32> {
         let result = self.advance(time);
         let messages = self.game.take_script_messages();
-        if let Some(system) = self.system {
-            system.dispatch_script_messages(messages);
-        }
+        self.system.dispatch_script_messages(messages);
         result
     }
 
@@ -238,9 +235,7 @@ impl Session {
             })
             .map_err(Failure::runtime)?;
         let clipboard_requests = self.game.take_clipboard_requests();
-        if let Some(system) = self.system {
-            system.dispatch_clipboard(&clipboard_requests);
-        }
+        self.system.dispatch_clipboard(&clipboard_requests);
         match outcome {
             FrameOutcome::Running {
                 interface_language_refreshed,

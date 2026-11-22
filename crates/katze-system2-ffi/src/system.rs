@@ -1,6 +1,6 @@
 use super::{Bytes, Failure, FfiResult, Status, read_info, services::callback_status};
 use katze_system2::{
-    Error, Result,
+    Result,
     host::{
         diagnostics::{NativeTraceEvent, ScriptMessages},
         platform::{ClipboardRequest, ClipboardText, LocalDateTime, SystemServices},
@@ -39,7 +39,7 @@ const TEXT_SCRIPT: u32 = 1;
 const TEXT_UTF16: u32 = 2;
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct SystemHostCallbacks {
     struct_size: u32,
     reserved: u32,
@@ -129,9 +129,9 @@ impl SystemServices for SystemHostCallbacks {
         parameters: &[u8],
         directory: &[u8],
     ) -> Result<()> {
-        let callback = self
-            .open
-            .ok_or_else(|| Error::new(0, "Host system open callback is unavailable"))?;
+        let Some(callback) = self.open else {
+            return Ok(());
+        };
         let status = unsafe {
             callback(
                 self.context,
@@ -146,9 +146,9 @@ impl SystemServices for SystemHostCallbacks {
     }
 
     fn message_box(&mut self, task_id: u32, text: &[u16]) -> Result<()> {
-        let callback = self
-            .message_box
-            .ok_or_else(|| Error::new(0, "Host message box callback is unavailable"))?;
+        let Some(callback) = self.message_box else {
+            return Ok(());
+        };
         let status = unsafe { callback(self.context, task_id, text.as_ptr(), text.len()) };
         callback_status(status, "system message box")?;
         Ok(())
