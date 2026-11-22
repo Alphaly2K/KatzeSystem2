@@ -137,45 +137,54 @@ fn host_movie_decoder_plays_audio_and_silent_tail_after_restart() -> Result<()> 
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    struct Factory(Arc<AtomicUsize>);
+    struct Factory {
+        opened: Arc<AtomicUsize>,
+        sample_rate: u32,
+    }
     impl MovieDecoderFactory for Factory {
         fn open(&self, source: SharedSource) -> Result<Box<dyn MovieDecoder>> {
             let mut signature = [0; 4];
             source.read_exact_at(0, &mut signature)?;
             assert_eq!(signature, [0, 0, 1, 0xba]);
-            self.0.fetch_add(1, Ordering::Relaxed);
-            Ok(Box::new(Clip(0.)))
+            self.opened.fetch_add(1, Ordering::Relaxed);
+            Ok(Box::new(Clip {
+                time: 0.,
+                sample_rate: self.sample_rate,
+            }))
         }
     }
 
     const CLIP_STEPS: usize = 24;
     const AUDIO_STEPS: usize = 12;
 
-    struct Clip(f64);
+    struct Clip {
+        time: f64,
+        sample_rate: u32,
+    }
     impl MovieDecoder for Clip {
         fn metadata(&self) -> MovieMetadata {
             MovieMetadata {
                 size: [2, 2],
                 frame_rate: 60.,
-                sample_rate: 600,
+                sample_rate: self.sample_rate,
                 duration: CLIP_STEPS as f64 / 60.,
             }
         }
 
         fn time(&self) -> f64 {
-            self.0
+            self.time
         }
 
         fn rewind(&mut self) -> Result<()> {
-            self.0 = 0.;
+            self.time = 0.;
             Ok(())
         }
 
         fn advance(&mut self, seconds: f64) -> Result<MovieDecoded> {
-            let time = self.0;
-            self.0 += seconds;
+            let time = self.time;
+            self.time += seconds;
             let step = (time * 60.).round() as usize;
-            let audio = (step < AUDIO_STEPS).then(|| {
+            let audio = (self.sample_rate != 0 && step < AUDIO_STEPS).then(|| {
                 let (first, frames) = match step {
                     1 => (1, 0),
                     2 => (1, 20),
@@ -197,7 +206,7 @@ fn host_movie_decoder_plays_audio_and_silent_tail_after_restart() -> Result<()> 
             Ok(MovieDecoded {
                 video,
                 audio,
-                ended: self.0 + 1e-9 >= self.metadata().duration,
+                ended: self.time + 1e-9 >= self.metadata().duration,
             })
         }
     }
@@ -209,6 +218,9 @@ fn host_movie_decoder_plays_audio_and_silent_tail_after_restart() -> Result<()> 
     call(&mut code, 267, &[], true);
     call(&mut code, 266, &[2], true);
     call(&mut code, 65, &[], false);
+    call(&mut code, 269, &[], true);
+    instruction(&mut code, 0x26, &[8]);
+    call(&mut code, 65, &[], false);
     call(&mut code, 268, &[], true);
     instruction(&mut code, 0x3b, &[]);
 
@@ -216,7 +228,10 @@ fn host_movie_decoder_plays_audio_and_silent_tail_after_restart() -> Result<()> 
         let opened = Arc::new(AtomicUsize::new(0));
         let mut runtime = setup(code.clone(), 4096, b"clip_%u[G128].mpg\0");
         runtime.set_media_decode_mode(mode);
-        runtime.set_movie_decoder_factory(Factory(opened.clone()));
+        runtime.set_movie_decoder_factory(Factory {
+            opened: opened.clone(),
+            sample_rate: 600,
+        });
         runtime.update(0, 1)?;
         assert_ne!(word(&runtime, 0), 0);
         assert_eq!(opened.load(Ordering::Relaxed), 2);
@@ -237,9 +252,33 @@ fn host_movie_decoder_plays_audio_and_silent_tail_after_restart() -> Result<()> 
             assert_eq!(audible, [0.25, -0.25].repeat(AUDIO_STEPS * 10).as_slice());
             assert!(tail.iter().all(|&sample| sample == 0.));
         }
+        runtime.destroy(1)?;
         runtime.update(1, 1)?;
+        runtime.update(2, 1)?;
         assert!(runtime.drawing().enabled);
+        assert!(!runtime.has_exclusive_movie());
     }
+    let mut runtime = setup(code, 4096, b"clip_%u[G128].mpg\0");
+    runtime.destroy(1)?;
+    runtime.set_media_decode_mode(DecodeMode::Inline);
+    runtime.set_movie_decoder_factory(Factory {
+        opened: Arc::new(AtomicUsize::new(0)),
+        sample_rate: 0,
+    });
+    runtime.update(0, 1)?;
+    assert!(runtime.has_exclusive_movie());
+    assert!(!runtime.drawing().enabled);
+    runtime.advance(katze_system2::session::FrameTime {
+        tick: 1,
+        increment: 1,
+        system_time_ms: 50,
+    })?;
+    assert_eq!(word(&runtime, 8), 1);
+    let frame = runtime.with_frame(|draw, canvas| SoftwareBackend.render(draw, canvas, [32; 2]))?;
+    assert_eq!(frame.pixel(16, 16), Some(0xff80_4020));
+    runtime.update(2, 1)?;
+    assert!(!runtime.has_exclusive_movie());
+    assert!(runtime.drawing().enabled);
     Ok(())
 }
 

@@ -199,7 +199,13 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                     .filter(|movie| movie.handle == handle)
                     .ok_or_else(|| Error::new(vm.pc, "电影句柄不存在"))?;
                 let was_playing = movie.player.stop()?;
-                self.set_movie_audio(None)?;
+                if let Some(state) = movie
+                    .audio_task
+                    .and_then(|id| self.objects.get_mut(&id))
+                    .and_then(|task| task.audio_state_mut())
+                {
+                    state.set_movie_output(None);
+                }
                 self.resources.movie = None;
                 super::trace_detail!(
                     self.resources.diagnostic_trace.as_ref(),
@@ -322,15 +328,19 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
         })
     }
 
-    fn set_movie_audio(&mut self, output: Option<crate::movie::AudioOutput>) -> Result<()> {
+    fn connect_movie_audio(
+        &mut self,
+        handle: u32,
+        output: crate::movie::AudioOutput,
+    ) -> Result<u32> {
         let sound = self.command_target(0, 35, [0; 3])?;
         let state = self
             .objects
             .get_mut(&sound)
             .and_then(|object| object.audio_state_mut())
             .ok_or_else(|| Error::new(0, "电影播放需要可达的声音任务"))?;
-        state.set_movie_output(output);
-        Ok(())
+        state.set_movie_track(handle, Some(output));
+        Ok(sound)
     }
 
     fn connect_plane_movie_audio(&mut self, handle: u32) -> Result<()> {
@@ -339,13 +349,7 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
             return Ok(());
         }
         let output = movie.player.audio_output();
-        let sound = self.command_target(0, 35, [0; 3])?;
-        let state = self
-            .objects
-            .get_mut(&sound)
-            .and_then(|object| object.audio_state_mut())
-            .ok_or_else(|| Error::new(0, "电影播放需要可达的声音任务"))?;
-        state.set_movie_track(handle, Some(output));
+        let sound = self.connect_movie_audio(handle, output)?;
         self.resources
             .plane_movies
             .get_mut(&handle)
@@ -416,7 +420,11 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
             };
             let player = self.resources.open_movie_player(source)?;
             let handle = self.host.handle_allocator().allocate()?;
-            self.set_movie_audio(Some(player.audio_output()))?;
+            let audio_task = if player.metadata().sample_rate != 0 {
+                Some(self.connect_movie_audio(0, player.audio_output())?)
+            } else {
+                None
+            };
             Ok(Some(Movie {
                 handle,
                 player,
@@ -427,7 +435,7 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                 surface_size: self.host.surface_size,
                 tick: self.host.system_time_ms,
                 owner: None,
-                audio_task: None,
+                audio_task,
             }))
         })();
         match result {
