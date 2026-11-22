@@ -12,6 +12,7 @@ use super::particle_scene_magic::SceneMagic;
 use super::particle_scene_shards::SceneShards;
 use super::particle_scene_suzu::SceneSuzu;
 use super::particle_scene_wind::SceneWind;
+use super::particle_vertical_trail::VerticalTrail;
 use super::{Drawable, ParticleMesh, Surface};
 use super::{
     particle_anger::Anger, particle_angry::Angry, particle_asease::Asease, particle_blur::Blur,
@@ -61,6 +62,7 @@ enum Effect {
     Exclamation(Exclamation),
     FilmNoise(FilmNoise),
     Blur(Blur),
+    VerticalTrail(VerticalTrail),
     Asease(Asease),
     Surprise(Surprise),
     Silent(Silent),
@@ -145,6 +147,9 @@ impl Effect {
                 Self::FilmNoise(FilmNoise::new(host, image, random))
             }
             particle_plugin::Kind::Blur => Self::Blur(Blur::new(host, image, random)),
+            particle_plugin::Kind::VerticalTrail => {
+                Self::VerticalTrail(VerticalTrail::new(host, image, random))
+            }
             particle_plugin::Kind::Asease => Self::Asease(Asease::new(host, image, random)),
             particle_plugin::Kind::Surprise => Self::Surprise(Surprise::new(host, image)),
             particle_plugin::Kind::Silent => Self::Silent(Silent::new(host, image)),
@@ -374,6 +379,7 @@ impl ParticleRunner {
                 *effect = Some(next?);
                 match effect {
                     Some(Effect::SwordSpark(effect)) => effect.write_mesh(host),
+                    Some(Effect::VerticalTrail(effect)) => effect.write_mesh(host),
                     Some(Effect::Protect(effect)) => effect.write_mesh(host),
                     Some(Effect::Dark(effect)) => effect.write_mesh(host),
                     Some(Effect::Sakura(effect)) => effect.write_mesh(host),
@@ -627,6 +633,14 @@ impl ParticleRunner {
                                 effect.update(host, &mut random);
                                 host.random = random;
                             }
+                        }
+                        Effect::VerticalTrail(effect) => {
+                            effect.update(
+                                delta,
+                                &host.parameters,
+                                services.random().unwrap_or(&mut host.random),
+                            );
+                            effect.write_mesh(host);
                         }
                         Effect::Asease(effect) => {
                             effect.update(

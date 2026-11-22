@@ -125,6 +125,7 @@ mod particle_surprise;
 mod particle_sweat;
 mod particle_sword_spark;
 mod particle_thunder;
+mod particle_vertical_trail;
 mod particle_warukira;
 pub(crate) use particle_task::refresh_particle_source;
 mod frame;

@@ -49,6 +49,7 @@ pub(super) enum Kind {
     Exclamation,
     FilmNoise,
     Blur,
+    VerticalTrail,
     Asease,
     Surprise,
     Silent,
@@ -173,6 +174,8 @@ pub(super) fn identify(bytes: &[u8]) -> Option<Kind> {
         Kind::Exclamation
     } else if name.eq_ignore_ascii_case(b"filmnoise.ppi") {
         Kind::FilmNoise
+    } else if name.eq_ignore_ascii_case(b"prism.ppi") {
+        Kind::VerticalTrail
     } else if name.eq_ignore_ascii_case(b"blur.ppi") {
         Kind::Blur
     } else if name.eq_ignore_ascii_case(b"asease.ppi") {
