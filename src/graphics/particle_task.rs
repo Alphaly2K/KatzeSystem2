@@ -14,11 +14,11 @@ use super::particle_scene_suzu::SceneSuzu;
 use super::particle_scene_wind::SceneWind;
 use super::{Drawable, ParticleMesh, Surface};
 use super::{
-    particle_anger::Anger, particle_angry::Angry, particle_asease::Asease, particle_common::Common,
-    particle_concentration::Concentration, particle_dark::Dark, particle_dash::Dash,
-    particle_digi::Digi, particle_digi_ring::DigiRing, particle_dis::Dis, particle_double::Double,
-    particle_down::Down, particle_emitter::Emitter, particle_energy::Energy,
-    particle_exclamation::Exclamation, particle_explosion::Explosion,
+    particle_anger::Anger, particle_angry::Angry, particle_asease::Asease, particle_blur::Blur,
+    particle_common::Common, particle_concentration::Concentration, particle_dark::Dark,
+    particle_dash::Dash, particle_digi::Digi, particle_digi_ring::DigiRing, particle_dis::Dis,
+    particle_double::Double, particle_down::Down, particle_emitter::Emitter,
+    particle_energy::Energy, particle_exclamation::Exclamation, particle_explosion::Explosion,
     particle_film_noise::FilmNoise, particle_flower_burst::FlowerBurst, particle_glint::Glint,
     particle_hadou::Hadou, particle_ice::Ice, particle_legacy_spark::LegacySpark,
     particle_mirror::Mirror, particle_note::Note, particle_notice::Notice, particle_paper::Paper,
@@ -60,6 +60,7 @@ enum Effect {
     FlowerBurst(FlowerBurst),
     Exclamation(Exclamation),
     FilmNoise(FilmNoise),
+    Blur(Blur),
     Asease(Asease),
     Surprise(Surprise),
     Silent(Silent),
@@ -114,7 +115,7 @@ enum Effect {
 impl Effect {
     fn new(
         kind: particle_plugin::Kind,
-        host: &ParticleHost,
+        host: &mut ParticleHost,
         image: [f32; 2],
         random: &mut ScriptRandom,
         module_state: Arc<AtomicU32>,
@@ -143,6 +144,7 @@ impl Effect {
             particle_plugin::Kind::FilmNoise => {
                 Self::FilmNoise(FilmNoise::new(host, image, random))
             }
+            particle_plugin::Kind::Blur => Self::Blur(Blur::new(host, image, random)),
             particle_plugin::Kind::Asease => Self::Asease(Asease::new(host, image, random)),
             particle_plugin::Kind::Surprise => Self::Surprise(Surprise::new(host, image)),
             particle_plugin::Kind::Silent => Self::Silent(Silent::new(host, image)),
@@ -616,6 +618,15 @@ impl ParticleRunner {
                         Effect::FilmNoise(effect) => {
                             effect.update(delta, services.random().unwrap_or(&mut host.random));
                             effect.write_mesh(host);
+                        }
+                        Effect::Blur(effect) => {
+                            if let Some(random) = services.random() {
+                                effect.update(host, random);
+                            } else {
+                                let mut random = std::mem::take(&mut host.random);
+                                effect.update(host, &mut random);
+                                host.random = random;
+                            }
                         }
                         Effect::Asease(effect) => {
                             effect.update(

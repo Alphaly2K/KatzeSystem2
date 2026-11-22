@@ -48,6 +48,7 @@ pub(super) enum Kind {
     FlowerBurst,
     Exclamation,
     FilmNoise,
+    Blur,
     Asease,
     Surprise,
     Silent,
@@ -172,6 +173,8 @@ pub(super) fn identify(bytes: &[u8]) -> Option<Kind> {
         Kind::Exclamation
     } else if name.eq_ignore_ascii_case(b"filmnoise.ppi") {
         Kind::FilmNoise
+    } else if name.eq_ignore_ascii_case(b"blur.ppi") {
+        Kind::Blur
     } else if name.eq_ignore_ascii_case(b"asease.ppi") {
         Kind::Asease
     } else if name.eq_ignore_ascii_case(b"em_suprise.ppi") {
@@ -345,6 +348,7 @@ pub(super) fn identify(bytes: &[u8]) -> Option<Kind> {
         | Kind::DarkTriangle
         | Kind::Thunder
         | Kind::Emitter
+        | Kind::Blur
         | Kind::Protect => 0x0002_0002,
         _ => 0x0002_0001,
     };

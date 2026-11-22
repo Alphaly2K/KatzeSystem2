@@ -1,6 +1,6 @@
 use crate::kcs::{float_operation, multiply_matrix, transform_vector};
 
-const IDENTITY: [f32; 16] = [
+pub(super) const IDENTITY: [f32; 16] = [
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ];
 
