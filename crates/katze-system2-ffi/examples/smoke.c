@@ -1,8 +1,12 @@
-/* POSIX host for the synthetic resources produced by fixtures.py. */
+/* Host for the synthetic resources produced by fixtures.py. */
 #include "katze_system2.h"
 
 #include <assert.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1285,9 +1289,18 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "usage: %s SHARED_LIBRARY FIXTURE_DIRECTORY\n", argv[0]);
         return 2;
     }
+#ifdef _WIN32
+    HMODULE library = LoadLibraryA(argv[1]);
+    if (!library) {
+        fprintf(stderr, "LoadLibrary failed (%lu)\n", (unsigned long)GetLastError());
+        return 1;
+    }
+    KatzeGetApi get_api = (KatzeGetApi)(void (*)(void))GetProcAddress(library, "katze_system2_get_api");
+#else
     void *library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     if (!library) { fprintf(stderr, "%s\n", dlerror()); return 1; }
     KatzeGetApi get_api = (KatzeGetApi)dlsym(library, "katze_system2_get_api");
+#endif
     assert(get_api);
     /* Pin the development ABI independently of the header and library. */
     must(get_api(0u, sizeof(KatzeApi), &api));
@@ -1840,7 +1853,11 @@ int main(int argc, char *argv[]) {
     assert(bindings.opened == bindings.closed);
     Host text = { .root = argv[2] };
     check_text_entry(&text, create);
+#ifdef _WIN32
+    assert(FreeLibrary(library));
+#else
     assert(!dlclose(library));
+#endif
     puts("C host: version negotiation, thread isolation, saves, file output, directory expansion, archive export, readback, movie, PCM, particles, models, image cursor, window requests and state, system requests, clipboard, text entry, input bindings, sequence capture and shutdown passed");
     return 0;
 }

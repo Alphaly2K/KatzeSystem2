@@ -5630,7 +5630,7 @@ FES 的同主体、同初始动作选择通过带过渡标志的回调更新现�
 
 ### Windows C 宿主的离屏执行
 
-交叉编译 Windows x86-64 DLL。导出表仅有 `katze_system2_get_api`。MinGW 编译的 C 控制台宿主通过 Windows 加载接口查询 ABI 0，在隔离的 Wine 前缀内完成合成回归。覆盖跨线程调用、存档恢复、配置、回读与媒体回调，并核对会话关闭。
+交叉编译 Windows x86-64 DLL。导出表仅有 `katze_system2_get_api`。MinGW 编译的 C 控制台宿主通过 Windows 加载接口查询 ABI 0，在隔离的 Wine 前缀内完成合成回归。覆盖跨线程调用、存档恢复、配置、回读与媒体回调，并核对会话关闭。同一份 C 示例在 Windows x86-64 和 macOS 上均通过，覆盖游戏光标装载与清除。
 
 ### 裸 WebAssembly 的资源与会话
 

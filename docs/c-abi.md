@@ -80,3 +80,5 @@ cc -std=c11 -Wall -Wextra -Werror -pthread -I "$binding/include" \
   "$binding/examples/smoke.c" -o "$probe/host" ${dl_flag:+"$dl_flag"}
 "$probe/host" "$PWD/$library" "$probe"
 ```
+
+在 Windows 上，用 MinGW 的 `gcc` 编译同一份 `smoke.c`，保留 `-pthread`，传入 `katze_system2_ffi.dll` 和合成资源目录。
