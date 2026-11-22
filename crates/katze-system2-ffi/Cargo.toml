@@ -8,7 +8,7 @@ description = "Versioned C interface for the KatzeSystem2 runtime"
 repository = "https://github.com/Alphaly2K/KatzeSystem2"
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [features]
 builtin-mpeg = ["katze-system2/builtin-mpeg"]

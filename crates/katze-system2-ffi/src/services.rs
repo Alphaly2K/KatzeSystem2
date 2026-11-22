@@ -4,8 +4,10 @@ use katze_system2::{Error, Result};
 mod input;
 mod storage;
 
-pub(super) use input::{ConfigureInput, Input, KeyBinding};
+pub(super) use input::{ConfigureInput, Input};
+pub use input::{InputOperation, InputState, KeyBinding};
 pub(super) use storage::{Close, Open, ReadAt, Resources, Store};
+pub use storage::{Name, OpenRequest, OpenedSource, StoreMetadata, StoreOperation, StoreRequest};
 
 #[derive(Clone, Copy)]
 pub(super) struct Host(pub(super) HostCallbacks);

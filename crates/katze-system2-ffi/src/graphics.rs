@@ -10,38 +10,38 @@ use std::collections::BTreeMap;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Vertex {
-    pub(super) position: [f32; 3],
-    pub(super) reciprocal_w: f32,
-    pub(super) argb: u32,
-    pub(super) uv: [f32; 2],
+    pub position: [f32; 3],
+    pub reciprocal_w: f32,
+    pub argb: u32,
+    pub uv: [f32; 2],
 }
 
 #[repr(C)]
-struct Triangle {
-    vertices: [Vertex; 3],
-    texture_index: u32,
-    filter: u32,
-    address: [u32; 2],
-    blend_mode: u32,
-    clipped: u32,
-    clip: [i32; 4],
+pub struct Triangle {
+    pub vertices: [Vertex; 3],
+    pub texture_index: u32,
+    pub filter: u32,
+    pub address: [u32; 2],
+    pub blend_mode: u32,
+    pub clipped: u32,
+    pub clip: [i32; 4],
 }
 
 #[repr(C)]
-struct Texture {
-    width: u32,
-    height: u32,
-    bgra: Bytes,
+pub struct Texture {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Bytes,
 }
 
 #[repr(C)]
 pub struct Frame {
-    width: u32,
-    height: u32,
-    triangles: *const Triangle,
-    triangle_count: usize,
-    textures: *const Texture,
-    texture_count: usize,
+    pub width: u32,
+    pub height: u32,
+    pub triangles: *const Triangle,
+    pub triangle_count: usize,
+    pub textures: *const Texture,
+    pub texture_count: usize,
 }
 
 pub type Render = unsafe extern "C" fn(u64, u32, *const Frame, *mut u8, usize) -> Status;

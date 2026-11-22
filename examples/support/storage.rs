@@ -7,8 +7,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub(super) struct Saves {
-    pub(super) root: PathBuf,
+pub(crate) struct Saves {
+    pub(crate) root: PathBuf,
 }
 
 impl Saves {

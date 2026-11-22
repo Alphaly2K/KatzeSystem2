@@ -7,9 +7,9 @@ use katze_system2::{
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct KeyBinding {
-    enabled: u32,
-    codes: [[u8; 4]; 4],
-    repeat: [[u32; 4]; 4],
+    pub enabled: u32,
+    pub codes: [[u8; 4]; 4],
+    pub repeat: [[u32; 4]; 4],
 }
 
 impl From<KeyBinding> for DeviceBinding {
@@ -27,20 +27,20 @@ pub type ConfigureInput = unsafe extern "C" fn(u64, *const KeyBinding, usize) ->
 #[repr(C)]
 #[derive(Default)]
 pub struct InputState {
-    key: u32,
-    group: u32,
-    repeat: u32,
-    x: i32,
-    y: i32,
-    value: u32,
-    history: [u8; 32],
+    pub key: u32,
+    pub group: u32,
+    pub repeat: u32,
+    pub x: i32,
+    pub y: i32,
+    pub value: u32,
+    pub history: [u8; 32],
 }
 
 pub type Input = unsafe extern "C" fn(u64, u32, *mut InputState) -> Status;
 
 #[repr(u32)]
 #[derive(Clone, Copy)]
-enum Operation {
+pub enum InputOperation {
     Poll = 1,
     Pointer,
     Key,
@@ -71,7 +71,7 @@ impl Host {
         Ok(())
     }
 
-    fn input(self, op: Operation, mut state: InputState) -> Result<InputState> {
+    fn input(self, op: InputOperation, mut state: InputState) -> Result<InputState> {
         if let Some(input) = self.0.input {
             let status = unsafe { input(self.0.context, op as u32, &mut state) };
             if callback_status(status, "input")? {
@@ -79,23 +79,23 @@ impl Host {
             }
         }
         Ok(InputState {
-            value: u32::from(matches!(op, Operation::Foreground)),
+            value: u32::from(matches!(op, InputOperation::Foreground)),
             ..Default::default()
         })
     }
 
-    fn signal(self, op: Operation) -> Result<()> {
+    fn signal(self, op: InputOperation) -> Result<()> {
         self.input(op, InputState::default()).map(|_| ())
     }
 }
 
 impl InputDevice for Host {
     fn poll(&mut self) -> Result<()> {
-        self.signal(Operation::Poll)
+        self.signal(InputOperation::Poll)
     }
 
     fn pointer(&mut self) -> Result<PointerSample> {
-        let state = self.input(Operation::Pointer, InputState::default())?;
+        let state = self.input(InputOperation::Pointer, InputState::default())?;
         Ok(PointerSample {
             position: [state.x, state.y],
             active: state.value,
@@ -104,7 +104,7 @@ impl InputDevice for Host {
 
     fn key(&mut self, key: u32, group: u32, repeat: bool) -> Result<KeySample> {
         let state = self.input(
-            Operation::Key,
+            InputOperation::Key,
             InputState {
                 key,
                 group,
@@ -120,14 +120,14 @@ impl InputDevice for Host {
 
     fn take_wheel(&mut self) -> Result<u32> {
         Ok(self
-            .input(Operation::TakeWheel, InputState::default())?
+            .input(InputOperation::TakeWheel, InputState::default())?
             .value)
     }
 
     fn is_foreground(&mut self) -> Result<bool> {
         Ok(self
             .input(
-                Operation::Foreground,
+                InputOperation::Foreground,
                 InputState {
                     value: 1,
                     ..Default::default()
@@ -138,22 +138,22 @@ impl InputDevice for Host {
     }
 
     fn finish(&mut self) -> Result<()> {
-        self.signal(Operation::Finish)
+        self.signal(InputOperation::Finish)
     }
 
     fn commit(&mut self) -> Result<()> {
-        self.signal(Operation::Commit)
+        self.signal(InputOperation::Commit)
     }
 
     fn history(&mut self) -> Result<[u8; 32]> {
         Ok(self
-            .input(Operation::History, InputState::default())?
+            .input(InputOperation::History, InputState::default())?
             .history)
     }
 
     fn show_cursor(&mut self, visible: u32) -> Result<()> {
         self.input(
-            Operation::ShowCursor,
+            InputOperation::ShowCursor,
             InputState {
                 value: visible,
                 ..Default::default()
@@ -164,13 +164,13 @@ impl InputDevice for Host {
 
     fn cursor_visible(&mut self) -> Result<u32> {
         Ok(self
-            .input(Operation::CursorVisible, InputState::default())?
+            .input(InputOperation::CursorVisible, InputState::default())?
             .value)
     }
 
     fn set_pointer(&mut self, [x, y]: [i32; 2]) -> Result<()> {
         self.input(
-            Operation::SetPointer,
+            InputOperation::SetPointer,
             InputState {
                 x,
                 y,
@@ -181,14 +181,14 @@ impl InputDevice for Host {
     }
 
     fn clear_keys(&mut self) -> Result<()> {
-        self.signal(Operation::ClearKeys)
+        self.signal(InputOperation::ClearKeys)
     }
 
     fn cancel_wheel_repeat(&mut self) -> Result<()> {
-        self.signal(Operation::CancelWheelRepeat)
+        self.signal(InputOperation::CancelWheelRepeat)
     }
 
     fn clear_touches(&mut self) -> Result<()> {
-        self.signal(Operation::ClearTouches)
+        self.signal(InputOperation::ClearTouches)
     }
 }

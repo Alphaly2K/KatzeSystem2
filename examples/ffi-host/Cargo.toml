@@ -1,0 +1,22 @@
+[package]
+name = "katze-system2-example-host"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.87"
+license = "LGPL-2.1-only"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+katze-system2 = { path = "../.." }
+katze-system2-ffi = { path = "../../crates/katze-system2-ffi" }
+blowfish = "0.9.1"
+encoding_rs = "0.8.35"
+chrono = { version = "=0.4.42", default-features = false, features = ["clock"] }
+fontdb = { version = "=0.23.0", default-features = false, features = ["fs", "fontconfig"] }
+roxmltree = "0.20.0"
+
+[features]
+builtin-mpeg = ["katze-system2-ffi/builtin-mpeg"]

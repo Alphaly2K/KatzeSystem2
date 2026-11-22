@@ -350,6 +350,18 @@ saves = b"".join([
     (192, b"saves.log"), (208, b"settings complete"),
 ]))
 
+# Host persistence across two fresh sessions.
+slot = [(64, b"host-slot.css"), (96, b"hello")]
+write_slot = (native(238, 123) + instruction(0x26, 0) + push_local(0)
+              + instruction(0x25, 9) + instruction(0x25, 5) + instruction(0x25, 96)
+              + instruction(0x2B, 244, 16) + push_local(0) + instruction(0x25, 64)
+              + instruction(0x2B, 245, 8))
+(root / "host-write.kcs").write_bytes(kcs(write_slot + instruction(0x3B), slot))
+read_slot = native(247, 64) + instruction(0x26, 36) + with_handle(248, 36)
+fail = native(932, 0)
+require_slot = instruction(0x28, len(read_slot) + len(instruction(0x28, 0)) + len(fail))
+(root / "host-read.kcs").write_bytes(kcs(read_slot + require_slot + fail + instruction(0x3B), slot))
+
 text_entry = b"".join([
     native(151, 64),
     native(65),

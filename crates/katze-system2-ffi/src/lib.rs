@@ -12,6 +12,17 @@ mod system;
 mod window;
 mod worker;
 
+/// Raw C layouts shared with native host adapters built from this source.
+#[doc(hidden)]
+pub mod host_types {
+    pub use super::graphics::{Frame, Texture, Triangle, Vertex};
+    pub use super::services::{
+        InputOperation, InputState, KeyBinding, Name, OpenRequest, OpenedSource, StoreMetadata,
+        StoreOperation, StoreRequest,
+    };
+    pub use super::{Bytes, CreateInfo, FolderPathsInput, HostCallbacks, Utf16};
+}
+
 use export::ExportHostCallbacks;
 use graphics::Render;
 use model::ModelHostCallbacks;
@@ -90,8 +101,8 @@ fn boundary(run: impl FnOnce() -> FfiResult<()>) -> Status {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Bytes {
-    data: *const u8,
-    len: usize,
+    pub data: *const u8,
+    pub len: usize,
 }
 
 impl Default for Bytes {
@@ -104,7 +115,7 @@ impl Default for Bytes {
 }
 
 impl Bytes {
-    fn of(bytes: &[u8]) -> Self {
+    pub fn of(bytes: &[u8]) -> Self {
         Self {
             data: bytes.as_ptr(),
             len: bytes.len(),
@@ -152,61 +163,61 @@ unsafe fn read_info<T: Copy>(info: *const T) -> FfiResult<T> {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct HostCallbacks {
-    struct_size: u32,
-    reserved: u32,
-    context: u64,
-    open: Option<Open>,
-    read_at: Option<ReadAt>,
-    close: Option<Close>,
-    store: Option<Store>,
-    input: Option<Input>,
-    render: Option<Render>,
-    configure_input: Option<ConfigureInput>,
+    pub struct_size: u32,
+    pub reserved: u32,
+    pub context: u64,
+    pub open: Option<Open>,
+    pub read_at: Option<ReadAt>,
+    pub close: Option<Close>,
+    pub store: Option<Store>,
+    pub input: Option<Input>,
+    pub render: Option<Render>,
+    pub configure_input: Option<ConfigureInput>,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Utf16 {
-    data: *const u16,
-    len: usize,
+    pub data: *const u16,
+    pub len: usize,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FolderPathsInput {
-    struct_size: u32,
-    reserved: u32,
-    user_data: Utf16,
-    common_data: Utf16,
-    brand: Utf16,
-    title: Utf16,
-    save: Utf16,
-    imglib: Utf16,
+    pub struct_size: u32,
+    pub reserved: u32,
+    pub user_data: Utf16,
+    pub common_data: Utf16,
+    pub brand: Utf16,
+    pub title: Utf16,
+    pub save: Utf16,
+    pub imglib: Utf16,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CreateInfo {
-    struct_size: u32,
-    flags: u32,
-    host: *const HostCallbacks,
-    startup_xml: Bytes,
-    entry: Bytes,
-    game_defaults_xml: Bytes,
-    user_settings_xml: Bytes,
-    sound_definition_xml: Bytes,
-    sound_user_settings_xml: Bytes,
-    script_encoding: Bytes,
-    fonts: *const Bytes,
-    font_count: usize,
-    script_settings: Bytes,
-    movie: *const MovieHostCallbacks,
-    particle: *const ParticleHostCallbacks,
-    model: *const ModelHostCallbacks,
-    window: *const WindowHostCallbacks,
-    system: *const SystemHostCallbacks,
-    folders: *const FolderPathsInput,
-    export_host: *const ExportHostCallbacks,
+    pub struct_size: u32,
+    pub flags: u32,
+    pub host: *const HostCallbacks,
+    pub startup_xml: Bytes,
+    pub entry: Bytes,
+    pub game_defaults_xml: Bytes,
+    pub user_settings_xml: Bytes,
+    pub sound_definition_xml: Bytes,
+    pub sound_user_settings_xml: Bytes,
+    pub script_encoding: Bytes,
+    pub fonts: *const Bytes,
+    pub font_count: usize,
+    pub script_settings: Bytes,
+    pub movie: *const MovieHostCallbacks,
+    pub particle: *const ParticleHostCallbacks,
+    pub model: *const ModelHostCallbacks,
+    pub window: *const WindowHostCallbacks,
+    pub system: *const SystemHostCallbacks,
+    pub folders: *const FolderPathsInput,
+    pub export_host: *const ExportHostCallbacks,
 }
 
 #[repr(C)]

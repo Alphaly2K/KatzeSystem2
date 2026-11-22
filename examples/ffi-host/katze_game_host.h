@@ -1,0 +1,33 @@
+#ifndef KATZE_GAME_HOST_H
+#define KATZE_GAME_HOST_H
+
+#include "katze_system2.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Get the runtime table from the same library via katze_system2_get_api.
+ * Mount gives one create request. Keep it mounted through session destruction.
+ * An empty encoding selects CP932. An empty save directory disables persistence.
+ * All arguments are NUL-terminated UTF-8. */
+const KatzeCreateInfo *katze_game_mount(const char *directory, const char *encoding,
+                                        const char *save_directory);
+
+/* Call between session operations. pixels copies the last presented BGRA frame.
+ * Button source 0 denotes keyboard virtual keys. Source 1 denotes mouse codes
+ * 1 (left), 2 (right), 3 (middle), 6 (wheel up) and 7 (wheel down). */
+size_t katze_game_pixels(const KatzeCreateInfo *, uint8_t *output, size_t capacity);
+void katze_game_pointer(const KatzeCreateInfo *, int32_t x, int32_t y, uint32_t active);
+void katze_game_button(const KatzeCreateInfo *, uint32_t source, uint32_t code, uint32_t down);
+void katze_game_focus(const KatzeCreateInfo *, uint32_t focused);
+
+/* Call once after destroy or after a failed create. Returns the number of
+ * remaining open sources, normally zero. */
+size_t katze_game_unmount(const KatzeCreateInfo *);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

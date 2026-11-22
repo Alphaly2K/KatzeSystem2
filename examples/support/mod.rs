@@ -40,11 +40,15 @@ mod model_host;
 mod movie_decoder;
 mod particle_host;
 mod storage;
-use storage::{Files, Saves};
+use storage::Files;
+pub(super) use storage::Saves;
 
 const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
-fn input_keys(bindings: &[DeviceBinding; 80], user_settings: Option<&[u8]>) -> Result<DeviceKeys> {
+pub(super) fn input_keys(
+    bindings: &[DeviceBinding; 80],
+    user_settings: Option<&[u8]>,
+) -> Result<DeviceKeys> {
     let mut keys = DeviceKeys::new(*bindings);
     if bindings.iter().all(|binding| binding.enabled == 0) {
         let mut binding = DeviceBinding {
@@ -293,10 +297,23 @@ impl Archive {
     }
 }
 
-fn open_file(path: impl AsRef<std::path::Path>) -> Option<SharedSource> {
+pub(super) fn open_file(path: impl AsRef<std::path::Path>) -> Option<SharedSource> {
     FileSource::open(path)
         .ok()
         .map(|source| Arc::new(source) as SharedSource)
+}
+
+pub(super) fn game_path(root: &str, name: &str) -> Option<std::path::PathBuf> {
+    let name = name.replace('\\', "/");
+    if name.starts_with('/')
+        || name.contains([':', '\0'])
+        || name.split('/').any(|part| part == "..")
+    {
+        return None;
+    }
+    let root = std::path::Path::new(root);
+    let path = root.join(name).canonicalize().ok()?;
+    path.starts_with(root).then_some(path)
 }
 
 pub fn read_source(source: SharedSource) -> Result<Vec<u8>> {
@@ -327,7 +344,7 @@ impl Router {
             return Ok(Some(source));
         }
         if mode == ResourceMode::File {
-            return Ok(open_file(std::path::Path::new(&self.root).join(name)));
+            return Ok(game_path(&self.root, name).and_then(open_file));
         }
         let (prefix, inner) = name.split_once('/').unwrap_or(("", name));
         if archive_list::is_list(prefix) {
@@ -383,7 +400,14 @@ impl Router {
         mode: ResourceMode,
         loose_enabled: bool,
     ) -> Result<Option<SharedSource>> {
-        let loose = || open_file(std::path::Path::new(&self.root).join(directory).join(name));
+        let loose = || {
+            let name = if directory.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{directory}/{name}")
+            };
+            game_path(&self.root, &name).and_then(open_file)
+        };
         if mode == ResourceMode::LooseFirst && loose_enabled {
             if let Some(source) = loose() {
                 return Ok(Some(source));
@@ -493,16 +517,27 @@ pub struct Game {
 }
 
 pub fn load_game(root: &str) -> std::result::Result<Game, Box<dyn std::error::Error>> {
-    let startup = std::fs::read_to_string(format!("{root}/config/startup.xml"))?;
-    let config = ArchiveConfig::from_xml(&startup)?;
-    let script_encoding = match std::env::var("KATZE_SCRIPT_ENCODING") {
-        Ok(name) if !name.trim().eq_ignore_ascii_case("cp932") => {
-            encoding_rs::Encoding::for_label(name.as_bytes()).ok_or("未知脚本文字编码")?
-        }
-        _ => encoding_rs::SHIFT_JIS,
+    let encoding = std::env::var("KATZE_SCRIPT_ENCODING").unwrap_or_default();
+    load_game_with_encoding(root, &encoding)
+}
+
+pub(super) fn load_game_with_encoding(
+    root: &str,
+    encoding: &str,
+) -> std::result::Result<Game, Box<dyn std::error::Error>> {
+    let encoding = encoding.trim();
+    let script_encoding = if encoding.is_empty() || encoding.eq_ignore_ascii_case("cp932") {
+        encoding_rs::SHIFT_JIS
+    } else {
+        encoding_rs::Encoding::for_label(encoding.as_bytes()).ok_or("未知脚本文字编码")?
     };
+    let canonical = std::path::Path::new(root).canonicalize()?;
+    let canonical = canonical.to_str().ok_or("游戏路径包含无效编码")?;
+    let startup = game_path(canonical, "config/startup.xml").ok_or("找不到项目启动配置")?;
+    let startup = std::fs::read_to_string(startup)?;
+    let config = ArchiveConfig::from_xml(&startup)?;
     let mut router = Router {
-        root: root.to_string(),
+        root: canonical.to_string(),
         config: config.clone(),
         archives: BTreeMap::new(),
         archive_lists: BTreeMap::new(),
@@ -528,10 +563,9 @@ pub fn load_game(root: &str) -> std::result::Result<Game, Box<dyn std::error::Er
     }
     for entry in config.entries.iter() {
         let prefix = String::from_utf8_lossy(&entry.category.prefix).into_owned();
-        let path = format!("{root}/{prefix}");
-        if prefix.is_empty() || !std::path::Path::new(&path).exists() {
+        let Some(path) = game_path(canonical, &prefix).filter(|path| path.is_file()) else {
             continue;
-        }
+        };
         if archive_list::is_list(&prefix) {
             match archive_list::load(path.as_ref()) {
                 Ok(members) => {
@@ -539,9 +573,13 @@ pub fn load_game(root: &str) -> std::result::Result<Game, Box<dyn std::error::Er
                         if router.archives.contains_key(&member.archive) {
                             continue;
                         }
-                        let path = format!("{root}/{}", member.archive);
-                        if std::path::Path::new(&path).is_file() {
-                            match Archive::open(&path) {
+                        let path = game_path(canonical, &member.archive);
+                        if let Some(path) = path
+                            .as_deref()
+                            .filter(|path| path.is_file())
+                            .and_then(std::path::Path::to_str)
+                        {
+                            match Archive::open(path) {
                                 Ok(archive) => {
                                     router.archives.insert(member.archive.clone(), archive);
                                 }
@@ -560,7 +598,10 @@ pub fn load_game(root: &str) -> std::result::Result<Game, Box<dyn std::error::Er
         if router.archives.contains_key(&prefix) {
             continue;
         }
-        match Archive::open(&path) {
+        let Some(path) = path.to_str() else {
+            continue;
+        };
+        match Archive::open(path) {
             Ok(archive) => {
                 router.archives.insert(prefix, archive);
             }

@@ -405,6 +405,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "katze-system2-example-host"
+version = "0.1.0"
+dependencies = [
+ "blowfish",
+ "chrono",
+ "encoding_rs",
+ "fontdb",
+ "katze-system2",
+ "katze-system2-ffi",
+ "roxmltree",
+]
+
+[[package]]
 name = "katze-system2-ffi"
 version = "0.1.0"
 dependencies = [

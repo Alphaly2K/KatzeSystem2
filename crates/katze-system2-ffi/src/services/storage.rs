@@ -17,8 +17,8 @@ use std::{
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Name {
-    encoding: u32,
-    bytes: Bytes,
+    pub encoding: u32,
+    pub bytes: Bytes,
 }
 
 impl Name {
@@ -40,17 +40,17 @@ impl Name {
 
 #[repr(C)]
 pub struct OpenRequest {
-    kind: u32,
-    task_id: u32,
-    mode: u32,
-    name: Name,
+    pub kind: u32,
+    pub task_id: u32,
+    pub mode: u32,
+    pub name: Name,
 }
 
 #[repr(C)]
 #[derive(Default)]
 pub struct OpenedSource {
-    token: u64,
-    len: u64,
+    pub token: u64,
+    pub len: u64,
 }
 
 pub type Open = unsafe extern "C" fn(u64, *const OpenRequest, *mut OpenedSource) -> Status;
@@ -59,27 +59,27 @@ pub type Close = unsafe extern "C" fn(u64, u64);
 
 #[repr(C)]
 pub struct StoreRequest {
-    operation: u32,
-    task_id: u32,
-    name: Name,
-    data: Bytes,
-    file_token: u64,
+    pub operation: u32,
+    pub task_id: u32,
+    pub name: Name,
+    pub data: Bytes,
+    pub file_token: u64,
 }
 
 #[repr(C)]
 #[derive(Default)]
 pub struct StoreMetadata {
-    filetime: u64,
-    local_date: [u32; 6],
-    file_token: u64,
-    written: usize,
+    pub filetime: u64,
+    pub local_date: [u32; 6],
+    pub file_token: u64,
+    pub written: usize,
 }
 
 pub type Store = unsafe extern "C" fn(u64, *const StoreRequest, *mut StoreMetadata) -> Status;
 
 #[repr(u32)]
 #[derive(Clone, Copy)]
-enum Operation {
+pub enum StoreOperation {
     SaveWrite = 1,
     SavePreserveTime,
     SaveRemove,
@@ -157,7 +157,7 @@ impl Host {
 
     fn store(
         self,
-        op: Operation,
+        op: StoreOperation,
         task_id: u32,
         name: Name,
         data: &[u8],
@@ -258,31 +258,46 @@ impl SaveServices for Host {
 
     fn write(&mut self, task: u32, name: &[u8], bytes: &[u8]) -> Result<bool> {
         Ok(self
-            .store(Operation::SaveWrite, task, Name::narrow(name), bytes)?
+            .store(StoreOperation::SaveWrite, task, Name::narrow(name), bytes)?
             .is_some())
     }
 
     fn write_preserving_time(&mut self, task: u32, name: &[u8], bytes: &[u8]) -> Result<bool> {
         Ok(self
-            .store(Operation::SavePreserveTime, task, Name::narrow(name), bytes)?
+            .store(
+                StoreOperation::SavePreserveTime,
+                task,
+                Name::narrow(name),
+                bytes,
+            )?
             .is_some())
     }
 
     fn remove(&mut self, task: u32, name: &[u8]) -> Result<bool> {
         Ok(self
-            .store(Operation::SaveRemove, task, Name::narrow(name), &[])?
+            .store(StoreOperation::SaveRemove, task, Name::narrow(name), &[])?
             .is_some())
     }
 
     fn modified_time(&mut self, task: u32, name: &[u8]) -> Result<Option<u64>> {
         Ok(self
-            .store(Operation::SaveModifiedTime, task, Name::narrow(name), &[])?
+            .store(
+                StoreOperation::SaveModifiedTime,
+                task,
+                Name::narrow(name),
+                &[],
+            )?
             .map(|metadata| metadata.filetime))
     }
 
     fn modified_date(&mut self, task: u32, name: &[u8]) -> Result<Option<[u32; 6]>> {
         Ok(self
-            .store(Operation::SaveModifiedDate, task, Name::narrow(name), &[])?
+            .store(
+                StoreOperation::SaveModifiedDate,
+                task,
+                Name::narrow(name),
+                &[],
+            )?
             .map(|metadata| metadata.local_date))
     }
 }
@@ -290,8 +305,8 @@ impl SaveServices for Host {
 impl ConfigurationServices for Host {
     fn write(&mut self, task: u32, file: ConfigurationFile, bytes: &[u8]) -> Result<bool> {
         let operation = match file {
-            ConfigurationFile::Main => Operation::ConfigMain,
-            ConfigurationFile::Sound => Operation::ConfigSound,
+            ConfigurationFile::Main => StoreOperation::ConfigMain,
+            ConfigurationFile::Sound => StoreOperation::ConfigSound,
         };
         Ok(self
             .store(operation, task, Name::narrow(&[]), bytes)?
@@ -300,7 +315,7 @@ impl ConfigurationServices for Host {
 
     fn write_script_settings(&mut self, task: u32, bytes: &[u8]) -> Result<bool> {
         Ok(self
-            .store(Operation::ConfigScript, task, Name::narrow(&[]), bytes)?
+            .store(StoreOperation::ConfigScript, task, Name::narrow(&[]), bytes)?
             .is_some())
     }
 }
@@ -314,7 +329,7 @@ struct FileWriter {
 impl FileWriter {
     fn create(host: Host, task_id: u32, name: Name) -> Result<Option<Box<dyn Write>>> {
         Ok(host
-            .store(Operation::FileCreate, task_id, name, &[])?
+            .store(StoreOperation::FileCreate, task_id, name, &[])?
             .map(|metadata| {
                 Box::new(Self {
                     host,
@@ -324,7 +339,7 @@ impl FileWriter {
             }))
     }
 
-    fn transfer(&self, op: Operation, data: &[u8]) -> Result<Option<StoreMetadata>> {
+    fn transfer(&self, op: StoreOperation, data: &[u8]) -> Result<Option<StoreMetadata>> {
         self.host.store_request(StoreRequest {
             operation: op as u32,
             task_id: self.task_id,
@@ -337,7 +352,7 @@ impl FileWriter {
 
 impl Write for FileWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        match self.transfer(Operation::FileWrite, bytes) {
+        match self.transfer(StoreOperation::FileWrite, bytes) {
             Ok(Some(result)) if result.written <= bytes.len() => Ok(result.written),
             Ok(Some(_)) => Err(io::Error::other(
                 "Host reported a write beyond the input buffer",
@@ -354,7 +369,7 @@ impl Write for FileWriter {
 
 impl Drop for FileWriter {
     fn drop(&mut self) {
-        let _ = self.transfer(Operation::FileClose, &[]);
+        let _ = self.transfer(StoreOperation::FileClose, &[]);
     }
 }
 
@@ -370,7 +385,12 @@ impl FileServices for Host {
     fn append_line(&mut self, task_id: u32, name: &[u8], text: &[u8]) -> Result<()> {
         let mut line = text.to_vec();
         line.extend_from_slice(b"\r\n");
-        self.store(Operation::FileAppend, task_id, Name::narrow(name), &line)?;
+        self.store(
+            StoreOperation::FileAppend,
+            task_id,
+            Name::narrow(name),
+            &line,
+        )?;
         Ok(())
     }
 }
