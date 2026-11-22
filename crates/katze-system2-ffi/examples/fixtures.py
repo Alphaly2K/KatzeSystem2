@@ -35,17 +35,19 @@ def float_bits(value):
 root = Path(sys.argv[1])
 root.mkdir(parents=True, exist_ok=True)
 (root / "tone.ogg").write_bytes(Path(__file__).with_name("tone.ogg").read_bytes())
-code = b"".join([
+draw_plane = b"".join([
     native(66, 2, 0, 64),  # Create a plane under the root, at task ID 4.
     instruction(0x26, 0),
     native(79, 4, float_bits(16.0), float_bits(12.0), 0xFF2070C0),
     native(92, 4, 1),
-    native(113),  # Read the host's offscreen output back into a script image.
-    instruction(0x26, 4),
+])
+play_tone = b"".join([
     native(935, 5, 0, 80, 1, 0),
     instruction(0x26, 8),
     native(161, 5, 100),
     native(157, 5, 1),
+])
+code = draw_plane + native(113) + instruction(0x26, 4) + play_tone + b"".join([
     native(567, 96, 112),
     native(29, 128, 144),
     instruction(0x26, 12),
@@ -76,6 +78,7 @@ def kcs(code, strings):
 
 
 (root / "main.kcs").write_bytes(kcs(code, strings))
+(root / "host.kcs").write_bytes(kcs(draw_plane + play_tone + instruction(0x3B), strings[:2]))
 movie = b"".join([
     native(265, 64),
     instruction(0x26, 0),
