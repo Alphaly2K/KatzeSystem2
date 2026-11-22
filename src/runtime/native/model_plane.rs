@@ -19,6 +19,11 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
         arguments: &[u8],
         vm: &mut Interpreter,
     ) -> Result<NativeReturn> {
+        if index == 925 {
+            return Ok(NativeReturn::Value(u32::from(
+                self.resources.model_services.is_some(),
+            )));
+        }
         let target = read::u32_at(arguments, 0).ok();
         let Some(target) = target.filter(|&id| {
             self.tree

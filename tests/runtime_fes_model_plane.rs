@@ -841,6 +841,8 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
             code.extend(value.to_le_bytes());
         }
     };
+    instruction(0x2b, &[(3, 925), (3, 0)]);
+    instruction(0x26, &[(3, 40)]);
     instruction(0x25, &[(3, kind::MODEL_PLANE)]);
     instruction(0x25, &[(3, 0)]);
     instruction(0x25, &[(3, 64)]);
@@ -905,6 +907,7 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
         [-11i32, 22, 33].map(i32::to_le_bytes).as_flattened()
     );
     assert_eq!(vm.read(28, 12)?, &[0; 12]);
+    assert_eq!(vm.read(40, 4)?, &1u32.to_le_bytes());
     assert_eq!(
         &events.borrow()[..6],
         &[
