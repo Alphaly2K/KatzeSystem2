@@ -2,7 +2,7 @@ use super::{ObjectFactory, ObjectHost};
 use crate::{
     Error, Result,
     graphics::model_plane::{
-        ACTION_ACTIVE, ADVANCE_ACTION, ATTRIBUTE, BUSY, CLEAR_ACTIONS, CLEAR_EFFECTS,
+        ACTION_ACTIVE, ADVANCE_ACTION, ATTRIBUTE, BIND_VOICE, BUSY, CLEAR_ACTIONS, CLEAR_EFFECTS,
         GET_DIFFERENCES, LOAD, SCALE_DIFFERENCE_SPEED, SCALE_DIFFERENCE_VALUE, SET_DIFFERENCES,
         SET_EFFECTS_MODE, SET_TONE, START_ACTION,
     },
@@ -120,6 +120,12 @@ impl<F: ObjectFactory> ObjectHost<'_, F> {
                         ..Default::default()
                     },
                 )?;
+                Ok(NativeReturn::Continue)
+            }
+            924 if arguments.len() == 12 => {
+                let enabled = read::u32_at(arguments, 4)?;
+                let channel = read::u32_at(arguments, 8)?;
+                self.command_target(target, BIND_VOICE, [enabled, channel, 0])?;
                 Ok(NativeReturn::Continue)
             }
             926 if arguments.len() == 8 => {

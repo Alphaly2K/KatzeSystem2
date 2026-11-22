@@ -73,6 +73,7 @@ pub struct ModelHostCallbacks {
     current_differences: Option<unsafe extern "C" fn(u64, u64, *mut Bytes) -> Status>,
     set_difference_scale: Option<unsafe extern "C" fn(u64, u64, u32, Bytes, f32) -> Status>,
     clear_effects: Option<ActionControl>,
+    update_lip_sync: Option<unsafe extern "C" fn(u64, u64, u32, *const u32, usize) -> Status>,
 }
 
 #[derive(Clone, Copy)]
@@ -199,6 +200,26 @@ struct Player {
 }
 
 impl ModelPlayer for Player {
+    fn update_lip_sync(&mut self, levels: Option<&[u32]>) -> Result<()> {
+        let callbacks = self.services.callbacks;
+        if let Some(callback) = callbacks.update_lip_sync {
+            let (values, count) = levels.map_or((std::ptr::null(), 0), |levels| {
+                (levels.as_ptr(), levels.len())
+            });
+            let status = unsafe {
+                callback(
+                    callbacks.context,
+                    self.token,
+                    u32::from(levels.is_some()),
+                    values,
+                    count,
+                )
+            };
+            available(status, "update lip sync")?;
+        }
+        Ok(())
+    }
+
     fn set_difference_scale(
         &mut self,
         scale: ModelDifferenceScale,

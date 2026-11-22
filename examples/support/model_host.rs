@@ -31,6 +31,7 @@ const CONFIGURATION: u16 = 32;
 const LOAD_TRANSITIONS: u16 = 64;
 const ACTION_CONTROL: u16 = 128;
 const DIFFERENCE_CONTROL: u16 = 256;
+const LIP_SYNC: u16 = 512;
 
 #[derive(Default)]
 struct Configuration {
@@ -269,6 +270,23 @@ impl Player {
 }
 
 impl ModelPlayer for Player {
+    fn update_lip_sync(&mut self, levels: Option<&[u32]>) -> Result<()> {
+        self.sync_configuration()?;
+        if self.capabilities & LIP_SYNC != 0 {
+            let values = levels.unwrap_or_default();
+            self.write_words(b'U', &[u32::from(levels.is_some()), values.len() as u32])?;
+            for value in values {
+                self.input
+                    .write_all(&value.to_le_bytes())
+                    .map_err(host_error)?;
+            }
+            if !self.accepted()? {
+                return Err(Error::new(0, "Model host rejected lip update"));
+            }
+        }
+        Ok(())
+    }
+
     fn set_differences(&mut self, keys: &[u8], mode: u32) -> Result<()> {
         self.sync_configuration()?;
         if self.capabilities & DIFFERENCE_CONTROL != 0 {

@@ -12,6 +12,7 @@ pub(super) struct Playback {
     buffered: Buffered,
     stream: Option<Stream>,
     signal: super::signal::Signal,
+    signal_refresh_pending: bool,
 }
 
 impl Playback {
@@ -24,7 +25,10 @@ impl Playback {
     }
 
     pub(super) fn set_signal_enabled(&mut self, enabled: bool) {
-        self.signal.set_enabled(enabled);
+        if enabled != self.signal.enabled() {
+            self.signal_refresh_pending = enabled;
+            self.signal.set_enabled(enabled);
+        }
     }
 
     pub(super) fn prepare_signal(&mut self, pcm: &Source, enabled: bool) -> Result<()> {
@@ -33,6 +37,7 @@ impl Playback {
     }
 
     fn refresh_signal(&mut self, pcm: &Source) -> Result<()> {
+        self.signal_refresh_pending = false;
         if !self.signal.enabled() {
             return Ok(());
         }
@@ -166,6 +171,9 @@ impl Playback {
     }
 
     pub fn read(&mut self, pcm: &Source, output: &mut [i16], wait: bool) -> Result<usize> {
+        if self.signal_refresh_pending {
+            self.refresh_signal(pcm)?;
+        }
         output.fill(0);
         let channels = pcm.channels() as usize;
         let mut position = 0;

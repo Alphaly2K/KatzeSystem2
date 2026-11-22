@@ -26,6 +26,7 @@ pub use groups::{SoundGroup, SoundGroups};
 pub(crate) use mix::validate_stereo_output;
 pub(crate) use output::Mixer;
 pub use pcm::{decode_vorbis, decode_vorbis_source};
+pub(crate) use signal::SIGNAL_WINDOWS;
 pub use source::Source;
 pub use state::SoundState;
 pub use task::{SoundFactory, SoundObject};

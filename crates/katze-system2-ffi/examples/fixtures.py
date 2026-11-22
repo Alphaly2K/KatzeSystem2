@@ -126,9 +126,11 @@ ordinary_model = b"".join([
     instruction(0x25, 4) + push_local(28) + instruction(0x2B, 916, 8),
     push_local(28), instruction(0x2B, 516, 4),
     native(907, 4, 0x80000003), native(908, 4),
+    native(935, 5, 0, 184, 1, 0), native(161, 5, 100), native(157, 5, 1),
+    native(924, 4, 1, 5),
     instruction(0x3B),
 ])
-(root / "model-ordinary.kcs").write_bytes(kcs(ordinary_model, [(64, b"actor"), (80, b"model,1,0,5"), (96, b"greet"), (112, b"model,1,0,6,,9"), (128, b"5,9"), (144, b"stale"), (160, b"eye"), (168, b"mouth")]))
+(root / "model-ordinary.kcs").write_bytes(kcs(ordinary_model, [(64, b"actor"), (80, b"model,1,0,5"), (96, b"greet"), (112, b"model,1,0,6,,9"), (128, b"5,9"), (144, b"stale"), (160, b"eye"), (168, b"mouth"), (184, b"tone.ogg")]))
 
 (root / "actor.fes").write_bytes(br"""#DEFINE
 M2PLANE actor

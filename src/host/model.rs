@@ -93,6 +93,12 @@ pub enum ModelDifferenceScale {
 }
 
 pub trait ModelPlayer {
+    /// Update lip playback before sampling a frame. `levels` begins at the
+    /// voice playback cursor. `None` stops the current lip playback.
+    fn update_lip_sync(&mut self, _levels: Option<&[u32]>) -> Result<()> {
+        Ok(())
+    }
+
     /// Change the speed or value multiplier for a named difference parameter.
     /// `None` applies the multiplier to all parameters in the current model.
     fn set_difference_scale(

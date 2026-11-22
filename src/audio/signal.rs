@@ -2,7 +2,7 @@ use super::{SoundState, output::Action};
 use crate::{Error, Result, read};
 use std::{num::NonZeroU32, sync::Arc};
 
-pub(in crate::audio) const SIGNAL_WINDOWS: usize = 80;
+pub(crate) const SIGNAL_WINDOWS: usize = 80;
 pub(super) type SignalWindow = [u32; SIGNAL_WINDOWS];
 
 #[derive(Clone)]
@@ -245,42 +245,47 @@ mod tests {
         assert_eq!(signal.level(0, 1), 1750);
         for whole in [false, true] {
             for connected in [false, true] {
-                let source: Source = Pcm::new(80, 1, [0, 4000, 0, 4000].repeat(200))
-                    .unwrap()
-                    .into();
-                let mut playback = Playback::new(&source, whole, 0).unwrap();
-                playback.prepare_signal(&source, true).unwrap();
-                playback.start(&source, 1, [0, -1]).unwrap();
-                let mut sound = SoundState::default();
-                sound.channels[3].source = Some(source);
-                sound.channels[3].playback = playback;
-                sound.channels[3].signal_enabled = true;
-                sound.channels[0].linked = Some(3);
-                assert_eq!(sound.signal_level(0), 3000);
-                let mut mixer = connected.then(|| sound.connect_output().unwrap());
-                sound.set_signal_enabled(0, true);
-                sound.set_volume(0, 0);
-                for index in 0..100 {
-                    let mut samples = [0.; 8];
-                    if let Some(mixer) = &mut mixer {
-                        mixer.render(80, &mut samples).unwrap();
-                    } else {
-                        sound.mix_stereo(80, &mut samples).unwrap();
+                for initially_enabled in [false, true] {
+                    let source: Source = Pcm::new(80, 1, [0, 4000, 0, 4000].repeat(200))
+                        .unwrap()
+                        .into();
+                    let mut playback = Playback::new(&source, whole, 0).unwrap();
+                    playback.prepare_signal(&source, initially_enabled).unwrap();
+                    playback.start(&source, 1, [0, -1]).unwrap();
+                    let mut sound = SoundState::default();
+                    sound.channels[3].source = Some(source);
+                    sound.channels[3].playback = playback;
+                    sound.channels[3].signal_enabled = initially_enabled;
+                    sound.channels[0].linked = Some(3);
+                    assert_eq!(
+                        sound.signal_level(0),
+                        if initially_enabled { 3000 } else { 0 }
+                    );
+                    let mut mixer = connected.then(|| sound.connect_output().unwrap());
+                    sound.set_signal_enabled(0, true);
+                    sound.set_volume(0, 0);
+                    for index in 0..100 {
+                        let mut samples = [0.; 8];
+                        if let Some(mixer) = &mut mixer {
+                            mixer.render(80, &mut samples).unwrap();
+                        } else {
+                            sound.mix_stereo(80, &mut samples).unwrap();
+                        }
+                        assert_eq!(samples, [0.; 8]);
+                        let level = if whole && index >= 79 { 0 } else { 3000 };
+                        assert_eq!(sound.signal_level(0), level);
+                        let mut window = [0; 8];
+                        assert_eq!(sound.write_signal_window(0, 0, Some(&mut window)), 2);
+                        assert_eq!(u32::from_le_bytes(window[..4].try_into().unwrap()), level);
+                        if index == 1 {
+                            assert_eq!(u32::from_le_bytes(window[4..].try_into().unwrap()), 3000);
+                        }
                     }
-                    assert_eq!(samples, [0.; 8]);
-                    let level = if whole && index >= 79 { 0 } else { 3000 };
-                    assert_eq!(sound.signal_level(0), level);
-                    let mut window = [0; 8];
-                    assert_eq!(sound.write_signal_window(0, 0, Some(&mut window)), 2);
-                    assert_eq!(u32::from_le_bytes(window[..4].try_into().unwrap()), level);
-                    if index == 1 {
-                        assert_eq!(u32::from_le_bytes(window[4..].try_into().unwrap()), 3000);
-                    }
+                    sound.set_signal_enabled(0, false);
+                    assert_eq!(sound.signal_level(0), if whole { 0 } else { 3000 });
+                    assert_eq!(sound.signal_level(64), 0);
+                    assert_eq!(sound.signal_level(u32::MAX), 0);
                 }
-                sound.set_signal_enabled(0, false);
-                assert_eq!(sound.signal_level(0), if whole { 0 } else { 3000 });
-                assert_eq!(sound.signal_level(64), 0);
-                assert_eq!(sound.signal_level(u32::MAX), 0);
             }
         }
     }

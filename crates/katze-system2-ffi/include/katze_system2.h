@@ -342,6 +342,11 @@ typedef struct KatzeModelHost {
                                        KatzeBytes parameter, float multiplier);
     /* End active effects without changing the selected keys. */
     KatzeStatus (*clear_effects)(uint64_t context, uint64_t token);
+    /* Called before frame. With playing == 1, levels starts at the current
+     * voice cursor. The array is borrowed for this callback. playing == 0
+     * ends lip playback and passes NULL and zero for levels and count. */
+    KatzeStatus (*update_lip_sync)(uint64_t context, uint64_t token, uint32_t playing,
+                                   const uint32_t *levels, size_t count);
 } KatzeModelHost;
 
 /* toggle_fullscreen, minimize and confirm_close are required. Write the

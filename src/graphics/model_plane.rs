@@ -11,6 +11,9 @@ use crate::{
     task::{Command, CommandBuffers, CommandOutcome, Control, TaskClock},
 };
 
+mod voice;
+use voice::VoiceBinding;
+
 pub(crate) const LOAD: u32 = 533;
 pub(crate) const SET_EFFECTS_MODE: u32 = 535;
 pub(crate) const CLEAR_EFFECTS: u32 = 536;
@@ -21,6 +24,8 @@ pub(crate) const SCALE_DIFFERENCE_VALUE: u32 = 541;
 pub(crate) const SET_DIFFERENCES: u32 = 542;
 pub(crate) const GET_DIFFERENCES: u32 = 543;
 pub(crate) const SET_TONE: u32 = 545;
+pub(crate) const BIND_VOICE: u32 = 549;
+
 pub(crate) const CLEAR_ACTIONS: u32 = 559;
 pub(crate) const START_ACTION: u32 = 560;
 pub(crate) const ADVANCE_ACTION: u32 = 561;
@@ -30,6 +35,7 @@ pub(super) struct ModelPlane {
     plane: PlaneObject,
     player: Option<Box<dyn ModelPlayer>>,
     selection: Vec<u8>,
+    voice: VoiceBinding,
 }
 
 impl ModelPlane {
@@ -38,6 +44,7 @@ impl ModelPlane {
             plane: PlaneObject::new(id),
             player: None,
             selection: Vec::new(),
+            voice: VoiceBinding::default(),
         }
     }
 
@@ -106,6 +113,7 @@ impl TaskObject for ModelPlane {
             return Ok(false);
         }
         if let Some(player) = &mut self.player {
+            self.voice.update(self.plane.id(), player.as_mut(), host)?;
             let frame = player.frame(host.system_time_ms())?;
             self.draw_frame(host, frame)?;
         }
@@ -166,6 +174,7 @@ impl TaskObject for ModelPlane {
                     } else {
                         host.open_model(selection, transition)?
                     };
+                    self.voice.player_replaced();
                     self.draw_frame(host, None)?;
                 }
                 self.selection.clear();
@@ -259,6 +268,10 @@ impl TaskObject for ModelPlane {
                     drawable.model_tone = (tone != [100; 3]).then_some(tone);
                 }
             }
+            BIND_VOICE => {
+                self.voice
+                    .bind(self.plane.id(), command.data[1], command.data[0] != 0, host)?
+            }
             START_ACTION => {
                 if let Some(player) = &mut self.player {
                     let name = buffers
@@ -322,6 +335,7 @@ impl TaskObject for ModelPlane {
         if !self.plane.prepare_release(host, budget)? {
             return Ok(false);
         }
+        self.voice.bind(self.plane.id(), u32::MAX, false, host)?;
         self.player = None;
         Ok(true)
     }

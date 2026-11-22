@@ -30,6 +30,8 @@
 
 `set_difference_scale` 更新差分参数的播放速度或数值倍率。使用 `KATZE_MODEL_DIFFERENCE_SPEED` 或 `KATZE_MODEL_DIFFERENCE_VALUE` 指定倍率类型。参数名使用脚本编码，`parameter.data` 为 `NULL` 表示全部参数。脚本提交字典时，每条按键名顺序单独送达。普通模型任务和 FES 共用 `set_effects_mode`。`clear_effects` 结束正在播放的效果并保留已选差分键。
 
+普通模型任务绑定语音后，`update_lip_sync` 在 `frame` 前收到当前播放位置开始的一组无符号音量值。`playing` 为零表示语音结束或解绑。值数组只在回调期间有效。播放器按模型自身的口型规则使用这些值。可省略此回调。
+
 提供 `KatzeWindowHost` 后，`step` 会把脚本发出的全屏切换、最小化和关闭确认交给窗口宿主。脚本请求展示电影窗口时，`step` 调用可选的 `raise`。宿主报告切换后的全屏状态，运行时将其写入窗口配置。宿主确认关闭或脚本发送直接退出通知后，`step` 返回 `KATZE_STEP_EXITED`。省略窗口回调时，`step` 仍处理直接退出和游戏内部的任务通知，并忽略需要窗口操作的请求。应在收到退出标记后销毁会话。运行中的会话可通过可选回调 `open_system_properties`、`rebuild_menu` 和 `menu_item` 接收系统属性页及菜单通知。菜单重建使用当前调试模式。菜单项状态按脚本提交顺序送达，保留原始值。
 
 宿主可调用 `set_window_state`报告绘图区矩形和原始窗口模式。创建会话后，可在第一次 `step` 前报告当前状态，并在宿主窗口变化后更新。矩形使用窗口客户区坐标，输入回调继续使用逻辑坐标。窗口模式供 FES `getconf iswindow` 查询，与全屏设置独立。缺少矩形时使用完整逻辑画面，传入 `NULL` 清除两项报告值。
