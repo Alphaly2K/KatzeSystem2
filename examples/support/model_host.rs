@@ -158,6 +158,7 @@ impl ModelServices for ModelHost {
             return Ok(None);
         };
         player.capabilities = capabilities;
+        player.sync_configuration()?;
         if capabilities & LOAD_TRANSITIONS != 0
             && !player.request_words(b'L', &[u32::from(transition)])?
         {
@@ -166,7 +167,6 @@ impl ModelServices for ModelHost {
                 "Model host rejected the load transition setting",
             ));
         }
-        player.sync_configuration()?;
         Ok(Some(Box::new(player)))
     }
 }
