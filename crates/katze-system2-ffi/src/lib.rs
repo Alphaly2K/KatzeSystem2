@@ -154,6 +154,26 @@ pub struct HostCallbacks {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct Utf16 {
+    data: *const u16,
+    len: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FolderPathsInput {
+    struct_size: u32,
+    reserved: u32,
+    user_data: Utf16,
+    common_data: Utf16,
+    brand: Utf16,
+    title: Utf16,
+    save: Utf16,
+    imglib: Utf16,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct CreateInfo {
     struct_size: u32,
     reserved: u32,
@@ -173,6 +193,7 @@ pub struct CreateInfo {
     model: *const ModelHostCallbacks,
     window: *const WindowHostCallbacks,
     system: *const SystemHostCallbacks,
+    folders: *const FolderPathsInput,
 }
 
 #[repr(C)]

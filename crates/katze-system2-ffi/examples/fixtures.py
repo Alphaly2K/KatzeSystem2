@@ -251,6 +251,22 @@ system = b"".join([
     (176, "猫\\n".encode("cp932")), (192, "あ\\n".encode("utf-8")),
 ]))
 
+folders = b"".join([
+    native(66, 62, 0, 64), instruction(0x26, 0),
+    native(1018, 4, 80, 96, 224), native(1019, 4, 224),
+    native(1022, 4), instruction(0x26, 0),
+    native(1021, 4, 80), native(1022, 4), instruction(0x26, 4),
+    native(113), instruction(0x26, 8),
+    push_local(8), instruction(0x25, 112), instruction(0x2B, 1009, 8),
+    instruction(0x26, 12), native(567, 144, 164),
+    instruction(0x3B),
+])
+(root / "folders.kcs").write_bytes(kcs(folders, [
+    (64, b"share"), (80, b"example"), (96, b"message"),
+    (112, b"%%save%%/probe.bmp"), (144, b"result.log"),
+    (164, b"%d[G0]/%d[G4]/%d[G12]"), (224, b"%%imglib%%/attachment.bmp"),
+]))
+
 text_entry = b"".join([
     native(151, 64),
     native(65),

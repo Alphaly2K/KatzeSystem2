@@ -428,6 +428,23 @@ typedef struct KatzeSystemHost {
     void (*clipboard)(uint64_t context, uint32_t task_id, uint32_t encoding, KatzeBytes text);
 } KatzeSystemHost;
 
+typedef struct KatzeUtf16 {
+    const uint16_t *data;
+    size_t len; /* In native-endian UTF-16 code units. No terminator is needed. */
+} KatzeUtf16;
+
+/* Script directory substitutions. Values are copied during create. */
+typedef struct KatzeFolderPaths {
+    uint32_t struct_size; /* sizeof(KatzeFolderPaths) */
+    uint32_t reserved; /* Zero. */
+    KatzeUtf16 user_data;
+    KatzeUtf16 common_data;
+    KatzeUtf16 brand;
+    KatzeUtf16 title;
+    KatzeUtf16 save;
+    KatzeUtf16 imglib;
+} KatzeFolderPaths;
+
 typedef struct KatzeCreateInfo {
     uint32_t struct_size; /* sizeof(KatzeCreateInfo) */
     uint32_t reserved; /* Zero. */
@@ -448,6 +465,7 @@ typedef struct KatzeCreateInfo {
     const KatzeModelHost *model;
     const KatzeWindowHost *window;
     const KatzeSystemHost *system;
+    const KatzeFolderPaths *folders; /* Required by commands that expand paths. */
 } KatzeCreateInfo;
 
 enum { KATZE_WINDOW_CONTENT = 1, KATZE_WINDOW_MODE = 2 };

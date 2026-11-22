@@ -121,6 +121,10 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
         assert(request->mode == KATZE_ARCHIVE_FIRST);
         name = "system.kcs";
     }
+    if (name_is(request->name.bytes, "folders.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "folders.kcs";
+    }
     if (name_is(request->name.bytes, "text-entry.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
         name = "text-entry.kcs";
@@ -209,6 +213,51 @@ static KatzeStatus store(uint64_t context, const KatzeStoreRequest *request,
     default:
         assert(0 && "Unexpected storage operation");
     }
+    return KATZE_OK;
+}
+
+static KatzeStatus store_folders(uint64_t context, const KatzeStoreRequest *request,
+                                 KatzeStoreMetadata *metadata) {
+    Host *host = host_of(context);
+    assert(request->task_id == 3);
+    switch (request->operation) {
+    case KATZE_FILE_CREATE: {
+        const uint16_t path[] = {'s', 'a', 'v', 'e', '/', 0x8cc7, 0xd83c, 0xdf1f,
+                                 '/', 'p', 'r', 'o', 'b', 'e', '.', 'b', 'm', 'p'};
+        assert(request->name.encoding == KATZE_NAME_UTF16);
+        assert(request->name.bytes.len == sizeof(path));
+        assert(!memcmp(request->name.bytes.data, path, sizeof(path)));
+        assert(host->file_opens++ == 0);
+        metadata->file_token = 42;
+        break;
+    }
+    case KATZE_FILE_WRITE:
+        assert(request->file_token == 42 && request->data.len > 54);
+        assert(!memcmp(request->data.data, "BM", 2));
+        metadata->written = request->data.len;
+        break;
+    case KATZE_FILE_CLOSE:
+        assert(request->file_token == 42 && host->file_closes++ == 0);
+        break;
+    case KATZE_FILE_APPEND:
+        assert(request->name.encoding == KATZE_NAME_CP932);
+        assert(name_is(request->name.bytes, "result.log"));
+        assert(name_is(request->data, "8/2/1\r\n"));
+        assert(host->appended++ == 0);
+        break;
+    default:
+        assert(0 && "Unexpected folder storage operation");
+    }
+    return KATZE_OK;
+}
+
+static KatzeStatus render_folders(uint64_t context, uint32_t purpose, const KatzeFrame *frame,
+                                  uint8_t *output, size_t size) {
+    Host *host = host_of(context);
+    assert(purpose == KATZE_RENDER_READBACK && output);
+    assert(size == frame->width * frame->height * 4u);
+    memset(output, 255, size);
+    ++host->readbacks;
     return KATZE_OK;
 }
 
@@ -1353,9 +1402,36 @@ int main(int argc, char *argv[]) {
     assert(!flags && system.system_requests == 5);
     must(api->destroy(system.session));
     assert(system.opened == system.closed);
+    Host folder = { .root = argv[2] };
+    KatzeHost folder_services = services;
+    folder_services.context = (uint64_t)(uintptr_t)&folder;
+    folder_services.store = store_folders;
+    folder_services.render = render_folders;
+    static const KatzeBytes folder_entry = BYTES("folders");
+    KatzeCreateInfo folder_create = create;
+    folder_create.host = &folder_services;
+    folder_create.entry = folder_entry;
+    uint16_t save_path[] = {'s', 'a', 'v', 'e', '/', 0x8cc7, 0xd83c, 0xdf1f};
+    const uint16_t image_path[] = {'i', 'm', 'p', 'o', 'r', 't'};
+    KatzeFolderPaths folders = {
+        .struct_size = sizeof(folders), .save = {NULL, 1},
+        .imglib = {image_path, sizeof(image_path) / sizeof(*image_path)},
+    };
+    folder_create.folders = &folders;
+    assert(api->create(&folder_create, &folder.session) == KATZE_E_INVALID);
+    assert(!folder.session && folder.opened == 0);
+    folders.save = (KatzeUtf16){save_path, sizeof(save_path) / sizeof(*save_path)};
+    must(api->create(&folder_create, &folder.session));
+    save_path[0] = 'x';
+    time = (KatzeFrameTime){1, 1, 17};
+    must(api->step(folder.session, &time, &flags));
+    assert(!flags && folder.readbacks == 1 && folder.appended == 1);
+    assert(folder.file_opens == 1 && folder.file_closes == 1);
+    must(api->destroy(folder.session));
+    assert(folder.opened == folder.closed);
     Host text = { .root = argv[2] };
     check_text_entry(&text, create);
     assert(!dlclose(library));
-    puts("C host: version negotiation, thread isolation, file output, readback, movie, PCM, particles, models, window requests and state, system requests, clipboard, text entry, sequence capture and shutdown passed");
+    puts("C host: version negotiation, thread isolation, file output, directory expansion, readback, movie, PCM, particles, models, window requests and state, system requests, clipboard, text entry, sequence capture and shutdown passed");
     return 0;
 }

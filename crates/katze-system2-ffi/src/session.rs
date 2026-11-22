@@ -1,6 +1,7 @@
 use super::{
     CreateInfo, Failure, FfiResult, FrameTime,
     graphics::PRESENT,
+    read_info,
     services::{Host, Resources},
     system::SystemHostCallbacks,
     view, window,
@@ -10,7 +11,7 @@ use katze_system2::{
         font::Fonts,
         graphics::{Rect, Surface},
         resources::ArchiveConfig,
-        storage::ScriptSettings,
+        storage::{FolderPaths, ScriptSettings},
     },
     session::{FrameOutcome, FrameTime as GameTime, GameRuntime, GameSetup},
 };
@@ -27,6 +28,7 @@ pub(super) struct Create {
     encoding: &'static encoding_rs::Encoding,
     fonts: Vec<Vec<u8>>,
     script_settings: Vec<u8>,
+    folders: Option<FolderPaths>,
 }
 
 impl Create {
@@ -44,6 +46,24 @@ impl Create {
             encoding_rs::Encoding::for_label_no_replacement(label)
                 .ok_or_else(|| Failure::invalid("Unknown script encoding"))?
         };
+        let folders = if info.folders.is_null() {
+            None
+        } else {
+            let input = unsafe { read_info(info.folders)? };
+            if input.reserved != 0 {
+                return Err(Failure::invalid("Folder paths reserved field must be zero"));
+            }
+            let copy =
+                |value: super::Utf16| unsafe { view(value.data, value.len) }.map(<[_]>::to_vec);
+            Some(FolderPaths {
+                user_data: copy(input.user_data)?,
+                common_data: copy(input.common_data)?,
+                brand: copy(input.brand)?,
+                title: copy(input.title)?,
+                save: copy(input.save)?,
+                imglib: copy(input.imglib)?,
+            })
+        };
         Ok(Self {
             startup: unsafe { info.startup_xml.copy()? },
             entry: unsafe { info.entry.copy()? },
@@ -57,6 +77,7 @@ impl Create {
                 .map(|bytes| unsafe { bytes.copy() })
                 .collect::<FfiResult<_>>()?,
             script_settings: unsafe { info.script_settings.copy()? },
+            folders,
         })
     }
 
@@ -96,6 +117,9 @@ impl Create {
         setup.configure_canvas(size).map_err(Failure::runtime)?;
         setup.set_input_device(host).map_err(Failure::runtime)?;
         setup.set_save_services(host);
+        if let Some(folders) = self.folders {
+            setup.set_folder_paths(folders);
+        }
         if !self.script_settings.is_empty() {
             setup.set_script_settings(
                 ScriptSettings::from_bytes(&self.script_settings).map_err(Failure::runtime)?,
