@@ -5631,3 +5631,7 @@ FES 的同主体、同初始动作选择通过带过渡标志的回调更新现�
 ### Windows C 宿主的离屏执行
 
 交叉编译 Windows x86-64 DLL。导出表仅有 `katze_system2_get_api`。MinGW 编译的 C 控制台宿主通过 Windows 加载接口查询 ABI 0，在隔离的 Wine 前缀内完成合成回归。覆盖跨线程调用、存档恢复、配置、回读与媒体回调，并核对会话关闭。
+
+### 裸 WebAssembly 的资源与会话
+
+以 `wasm32-unknown-unknown` 构建无导入的合成探针，并由 WebAssembly 宿主实例化。会话从内存读取脚本，保留 UTF-16 路径和用户全屏偏好，推进十轮并渲染指定色块。48 kHz 双声道 PCM 含 1,503 帧非静音数据。
