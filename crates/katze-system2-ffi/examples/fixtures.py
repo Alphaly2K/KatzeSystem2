@@ -267,6 +267,24 @@ folders = b"".join([
     (164, b"%d[G0]/%d[G4]/%d[G12]"), (224, b"%%imglib%%/attachment.bmp"),
 ]))
 
+export = b"".join([
+    native(66, 45, 0, 64), instruction(0x26, 0),
+    native(690, 4, 80), native(691, 4), instruction(0x26, 0),
+    native(567, 96, 120), instruction(0x3B),
+])
+(root / "export.kcs").write_bytes(kcs(export, [
+    (64, b"export"), (80, b"bundle"), (96, b"export.log"), (120, b"%d[G0]"),
+]))
+export_content = b"synthetic archive export"
+export_packed = zlib.compress(export_content)
+export_dir = words(1) + b"assets".ljust(256, b"\0")
+export_file = (words(0) + "猫.txt".encode("cp932").ljust(256, b"\0")
+               + words(0, len(export_packed), len(export_content)) + export_packed)
+(root / "bundle.pack").write_bytes(
+    words(0, 12 + len(export_dir), len(export_dir)) + export_dir
+    + words(0, 0, len(export_file)) + export_file
+)
+
 text_entry = b"".join([
     native(151, 64),
     native(65),

@@ -29,6 +29,7 @@ pub(super) struct Create {
     fonts: Vec<Vec<u8>>,
     script_settings: Vec<u8>,
     folders: Option<FolderPaths>,
+    export: Option<super::export::Services>,
 }
 
 impl Create {
@@ -78,6 +79,9 @@ impl Create {
                 .collect::<FfiResult<_>>()?,
             script_settings: unsafe { info.script_settings.copy()? },
             folders,
+            export: (!info.export_host.is_null())
+                .then(|| unsafe { super::export::Services::read(info.export_host) })
+                .transpose()?,
         })
     }
 
@@ -117,6 +121,9 @@ impl Create {
         setup.configure_canvas(size).map_err(Failure::runtime)?;
         setup.set_input_device(host).map_err(Failure::runtime)?;
         setup.set_save_services(host);
+        if let Some(export) = self.export {
+            setup.set_export_services(export);
+        }
         if let Some(folders) = self.folders {
             setup.set_folder_paths(folders);
         }

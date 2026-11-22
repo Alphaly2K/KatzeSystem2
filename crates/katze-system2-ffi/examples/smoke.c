@@ -43,6 +43,7 @@ typedef struct Host {
     unsigned fullscreen_toggles, minimize_calls, close_confirmations, raised;
     unsigned property_requests, menu_rebuilds, menu_items;
     unsigned system_requests;
+    unsigned export_mode, export_stage, bundles_opened;
 } Host;
 
 static Host *host_of(uint64_t context) {
@@ -120,6 +121,14 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
     if (name_is(request->name.bytes, "system.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
         name = "system.kcs";
+    }
+    if (name_is(request->name.bytes, "export.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "export.kcs";
+    } else if (name_is(request->name.bytes, "bundle.pack")) {
+        assert(request->mode == KATZE_LOOSE_FIRST && host->export_stage == 1);
+        assert(host->bundles_opened++ == 0);
+        name = "bundle.pack";
     }
     if (name_is(request->name.bytes, "folders.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
@@ -213,6 +222,50 @@ static KatzeStatus store(uint64_t context, const KatzeStoreRequest *request,
     default:
         assert(0 && "Unexpected storage operation");
     }
+    return KATZE_OK;
+}
+
+static KatzeStatus export_select(uint64_t context, uint32_t task, uint64_t *token) {
+    Host *host = host_of(context);
+    assert(task == 4 && host->export_stage++ == 0);
+    *token = 0;
+    return host->export_mode == 1 ? KATZE_ABSENT : KATZE_OK;
+}
+
+static KatzeStatus export_directory(uint64_t context, uint64_t token, KatzeBytes path) {
+    Host *host = host_of(context);
+    assert(token == 0 && host->export_stage++ == 1 && name_is(path, "assets"));
+    return KATZE_OK;
+}
+
+static KatzeStatus export_file(uint64_t context, uint64_t token, KatzeBytes path,
+                                KatzeBytes data) {
+    Host *host = host_of(context);
+    assert(token == 0 && host->export_stage++ == 2);
+    assert(name_is(path, "assets/\xe7\x8c\xab.txt"));
+    assert(name_is(data, "synthetic archive export"));
+    return host->export_mode == 2 ? KATZE_E_RUNTIME : KATZE_OK;
+}
+
+static void export_close(uint64_t context, uint64_t token) {
+    Host *host = host_of(context);
+    assert(token == 0 && host->export_stage++ == 3);
+}
+
+static void export_finished(uint64_t context, uint32_t task, KatzeStatus status, KatzeBytes message) {
+    Host *host = host_of(context);
+    assert(task == 4 && host->export_stage++ == 4);
+    if (host->export_mode == 2) assert(status == KATZE_E_RUNTIME && message.len > 0);
+    else assert(status == KATZE_OK && message.len == 0);
+}
+
+static KatzeStatus store_export(uint64_t context, const KatzeStoreRequest *request,
+                                 KatzeStoreMetadata *metadata) {
+    Host *host = host_of(context);
+    (void)metadata;
+    assert(request->operation == KATZE_FILE_APPEND && request->task_id == 3);
+    assert(request->name.encoding == KATZE_NAME_CP932 && name_is(request->name.bytes, "export.log"));
+    assert(name_is(request->data, "1\r\n") && host->appended++ == 0);
     return KATZE_OK;
 }
 
@@ -1073,7 +1126,8 @@ int main(int argc, char *argv[]) {
                              "<int04><name>image</name><ext>hg3</ext></int04>"
                              "<int05><name>fes</name><ext>fes</ext></int05>"
                              "<int06><name>m2config</name></int06>"
-                             "<int07><name>m2psb</name></int07></INT></document>"),
+                             "<int07><name>m2psb</name></int07>"
+                             "<int08><name>export</name><ext>pack</ext></int08></INT></document>"),
     };
     KatzeCreateInfo short_create = create;
     short_create.struct_size = sizeof(uint32_t);
@@ -1402,6 +1456,33 @@ int main(int argc, char *argv[]) {
     assert(!flags && system.system_requests == 5);
     must(api->destroy(system.session));
     assert(system.opened == system.closed);
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        Host exported = { .root = argv[2], .export_mode = mode };
+        KatzeHost export_services = services;
+        export_services.context = (uint64_t)(uintptr_t)&exported;
+        export_services.store = store_export;
+        const KatzeExportHost export_host = {
+            .struct_size = sizeof(export_host), .context = export_services.context,
+            .select = export_select, .create_directory = export_directory,
+            .write_file = export_file, .close = export_close, .finished = export_finished,
+        };
+        static const KatzeBytes export_entry = BYTES("export");
+        KatzeCreateInfo export_create = create;
+        export_create.host = &export_services;
+        export_create.entry = export_entry;
+        export_create.export_host = &export_host;
+        must(api->create(&export_create, &exported.session));
+        time = (KatzeFrameTime){1, 1, 17};
+        must(api->step(exported.session, &time, &flags));
+        assert(!flags && exported.appended == 1);
+        assert(exported.export_stage == (mode == 1 ? 1 : 5));
+        assert(exported.bundles_opened == (mode == 1 ? 0 : 1));
+        time = (KatzeFrameTime){2, 1, 34};
+        must(api->step(exported.session, &time, &flags));
+        assert(exported.export_stage == (mode == 1 ? 1 : 5));
+        must(api->destroy(exported.session));
+        assert(exported.opened == exported.closed);
+    }
     Host folder = { .root = argv[2] };
     KatzeHost folder_services = services;
     folder_services.context = (uint64_t)(uintptr_t)&folder;
@@ -1432,6 +1513,6 @@ int main(int argc, char *argv[]) {
     Host text = { .root = argv[2] };
     check_text_entry(&text, create);
     assert(!dlclose(library));
-    puts("C host: version negotiation, thread isolation, file output, directory expansion, readback, movie, PCM, particles, models, window requests and state, system requests, clipboard, text entry, sequence capture and shutdown passed");
+    puts("C host: version negotiation, thread isolation, file output, directory expansion, archive export, readback, movie, PCM, particles, models, window requests and state, system requests, clipboard, text entry, sequence capture and shutdown passed");
     return 0;
 }

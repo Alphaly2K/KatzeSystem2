@@ -445,6 +445,22 @@ typedef struct KatzeFolderPaths {
     KatzeUtf16 imglib;
 } KatzeFolderPaths;
 
+/* Select returns KATZE_ABSENT to cancel or KATZE_OK with a destination token.
+ * Output paths are relative UTF-8, with '/' separating components. The path
+ * and file data views are valid during their callback. Directory and file
+ * callbacks return KATZE_OK on success. Each selected token gets one close.
+ * Optional finished receives KATZE_OK or KATZE_E_RUNTIME with a UTF-8 message. */
+typedef struct KatzeExportHost {
+    uint32_t struct_size; /* sizeof(KatzeExportHost) */
+    uint32_t reserved; /* Zero. */
+    uint64_t context;
+    KatzeStatus (*select)(uint64_t context, uint32_t task_id, uint64_t *out_token);
+    KatzeStatus (*create_directory)(uint64_t context, uint64_t token, KatzeBytes path);
+    KatzeStatus (*write_file)(uint64_t context, uint64_t token, KatzeBytes path, KatzeBytes data);
+    void (*close)(uint64_t context, uint64_t token);
+    void (*finished)(uint64_t context, uint32_t task_id, KatzeStatus, KatzeBytes message);
+} KatzeExportHost;
+
 typedef struct KatzeCreateInfo {
     uint32_t struct_size; /* sizeof(KatzeCreateInfo) */
     uint32_t reserved; /* Zero. */
@@ -466,6 +482,7 @@ typedef struct KatzeCreateInfo {
     const KatzeWindowHost *window;
     const KatzeSystemHost *system;
     const KatzeFolderPaths *folders; /* Required by commands that expand paths. */
+    const KatzeExportHost *export_host;
 } KatzeCreateInfo;
 
 enum { KATZE_WINDOW_CONTENT = 1, KATZE_WINDOW_MODE = 2 };

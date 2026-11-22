@@ -1,5 +1,6 @@
 //! Native C ABI for KatzeSystem2. See `include/katze_system2.h` for the contract.
 
+mod export;
 mod graphics;
 mod model;
 mod movie;
@@ -11,6 +12,7 @@ mod system;
 mod window;
 mod worker;
 
+use export::ExportHostCallbacks;
 use graphics::Render;
 use model::ModelHostCallbacks;
 use movie::MovieHostCallbacks;
@@ -194,6 +196,7 @@ pub struct CreateInfo {
     window: *const WindowHostCallbacks,
     system: *const SystemHostCallbacks,
     folders: *const FolderPathsInput,
+    export_host: *const ExportHostCallbacks,
 }
 
 #[repr(C)]
