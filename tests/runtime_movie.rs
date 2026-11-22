@@ -389,7 +389,12 @@ fn host_movie_decoder_plays_audio_and_silent_tail_after_restart() -> Result<()> 
     call(&mut code, 268, &[], true);
     instruction(&mut code, 0x3b, &[]);
 
-    for mode in [DecodeMode::Inline, DecodeMode::Threaded] {
+    for (mode, detached) in [
+        (DecodeMode::Inline, false),
+        (DecodeMode::Threaded, false),
+        (DecodeMode::Inline, true),
+        (DecodeMode::Threaded, true),
+    ] {
         let opened = Arc::new(AtomicUsize::new(0));
         let mut runtime = setup(code.clone(), 4096, b"clip_%u[G128].mpg\0");
         runtime.set_media_decode_mode(mode);
@@ -397,6 +402,16 @@ fn host_movie_decoder_plays_audio_and_silent_tail_after_restart() -> Result<()> 
             opened: opened.clone(),
             sample_rate: 600,
         });
+        let mut mixer = detached
+            .then(|| runtime.connect_task_audio_output(1))
+            .transpose()?;
+        let mut mix = |runtime: &mut MovieRuntime, output: &mut [f32]| {
+            if let Some(mixer) = &mut mixer {
+                mixer.render_blocking(600, output)
+            } else {
+                runtime.mix_task_audio_stereo(1, 600, output)
+            }
+        };
         runtime.update(0, 1)?;
         assert_ne!(word(&runtime, 0), 0);
         assert_eq!(opened.load(Ordering::Relaxed), 2);
@@ -407,11 +422,11 @@ fn host_movie_decoder_plays_audio_and_silent_tail_after_restart() -> Result<()> 
 
         let mut audio = [0.; CLIP_STEPS * 2 * 20];
         let (before_video, remaining) = audio.split_at_mut(3 * 20);
-        runtime.mix_task_audio_stereo(1, 600, before_video)?;
+        mix(&mut runtime, before_video)?;
         let frame =
             runtime.with_frame(|draw, canvas| SoftwareBackend.render(draw, canvas, [32; 2]))?;
         assert_eq!(frame.pixel(16, 16), Some(0xff80_4020));
-        runtime.mix_task_audio_stereo(1, 600, remaining)?;
+        mix(&mut runtime, remaining)?;
         for pass in audio.chunks_exact(CLIP_STEPS * 20) {
             let (audible, tail) = pass.split_at(AUDIO_STEPS * 20);
             assert_eq!(audible, [0.25, -0.25].repeat(AUDIO_STEPS * 10).as_slice());

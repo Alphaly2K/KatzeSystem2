@@ -265,6 +265,16 @@ impl Mixer {
     /// output must contain an even number of samples. Does not wait for decoded data.
     /// When the sound task is destroyed the mixer starts returning silence.
     pub fn render(&mut self, sample_rate: u32, output: &mut [f32]) -> Result<()> {
+        self.render_samples(sample_rate, output, false)
+    }
+
+    /// Render offline PCM, waiting for pending decode work as needed.
+    /// Inline movie decoding may run on the calling thread.
+    pub fn render_blocking(&mut self, sample_rate: u32, output: &mut [f32]) -> Result<()> {
+        self.render_samples(sample_rate, output, true)
+    }
+
+    fn render_samples(&mut self, sample_rate: u32, output: &mut [f32], wait: bool) -> Result<()> {
         let connected = self
             .connected
             .as_mut()
@@ -274,7 +284,7 @@ impl Mixer {
             output.fill(0.0);
             return Ok(());
         }
-        connected.sound.mix(sample_rate, output, false)?;
+        connected.sound.mix(sample_rate, output, wait)?;
         connected.publish_progress();
         Ok(())
     }

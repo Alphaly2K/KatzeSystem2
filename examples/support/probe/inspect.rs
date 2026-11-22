@@ -396,7 +396,7 @@ pub(crate) fn inspect_runtime(
         let mut buffer = [0.; 4800];
         let pcm = &mut buffer[..(ticks as usize * 800 * 2)];
         if let Some(mixer) = &mut mixer {
-            mixer.render(48_000, pcm)?;
+            mixer.render_blocking(48_000, pcm)?;
         } else {
             runtime.mix_audio_stereo(48_000, pcm)?;
         }
