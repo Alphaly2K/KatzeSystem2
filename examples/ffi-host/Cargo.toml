@@ -21,6 +21,7 @@ tempfile = { version = "=3.27.0", default-features = false }
 sdl2 = { version = "=0.38.0", default-features = false, features = ["bundled", "static-link"], optional = true }
 
 [features]
+default = ["builtin-mpeg"]
 device-audio = ["dep:sdl2"]
 builtin-mpeg = ["katze-system2-ffi/builtin-mpeg"]
 
