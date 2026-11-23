@@ -35,6 +35,12 @@ KatzeStatus katze_game_present_surface(const KatzeCreateInfo *, KatzeSession);
  * after the completion. Detached audio may mix while a step is pending. */
 KatzeStatus katze_game_step_async(KatzeSession, uint32_t tick, uint32_t milliseconds,
                                  void (*finished)(KatzeStatus, uint32_t flags));
+/* Same queue rules as katze_game_step_async. On completion, diagnostic holds a
+ * UTF-8 prefix of the error, with no terminator. Keep it writable until the
+ * callback. On submission failure the callback and buffer are not used. */
+KatzeStatus katze_game_step_async_report(KatzeSession, uint32_t tick, uint32_t milliseconds,
+                                        uint8_t *diagnostic, size_t capacity,
+                                        void (*finished)(KatzeStatus, uint32_t flags, size_t written));
 #endif
 void katze_game_pointer(const KatzeCreateInfo *, int32_t x, int32_t y, uint32_t active);
 void katze_game_button(const KatzeCreateInfo *, uint32_t source, uint32_t code, uint32_t down);

@@ -90,4 +90,4 @@ cc -std=c11 -Wall -Wextra -Werror -pthread -I "$binding/include" \
 
 需要由示例宿主播放 PCM 时，构建时也启用 `device-audio`。把函数表中的 `mix_stereo` 传给 `katze_game_audio_start`，并在销毁会话前调用 `katze_game_audio_stop`。同一个会话在设备播放期间由设备消费 PCM。
 
-在 macOS，示例宿主可通过 `katze_game_attach_surface` 接收 BGRA IOSurface。`katze_game_present_surface` 在 GPU 完成后返回。输出尺寸可与逻辑尺寸不同，输入仍使用逻辑坐标。`katze_game_step_async` 可将一次推进提交到会话线程。收到完成通知前，宿主应缓存输入和窗口事件。回调与已接受的工作会在销毁前结束，独立混音可在推进期间继续。
+在 macOS，示例宿主可通过 `katze_game_attach_surface` 接收 BGRA IOSurface。`katze_game_present_surface` 在 GPU 完成后返回。输出尺寸可与逻辑尺寸不同，输入仍使用逻辑坐标。`katze_game_step_async` 可将一次推进提交到会话线程。收到完成通知前，宿主应缓存输入和窗口事件。回调与已接受的工作会在销毁前结束，独立混音可在推进期间继续。`katze_game_step_async_report` 可把异步错误写入调用者提供的缓冲区，回调给出 UTF-8 实际长度。缓冲区有限时保留完整字符组成的前缀。队列拒绝请求时，通过调用线程的 `copy_last_error` 查询原因。

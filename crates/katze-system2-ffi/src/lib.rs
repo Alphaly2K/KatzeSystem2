@@ -393,7 +393,7 @@ pub fn step_async(
     handle: Handle,
     tick: u32,
     system_time_ms: u32,
-    complete: impl FnOnce(Status, u32) + Send + 'static,
+    complete: impl FnOnce(Status, u32, &str) + Send + 'static,
 ) -> Status {
     let time = FrameTime {
         tick,
@@ -404,14 +404,11 @@ pub fn step_async(
         worker::check_caller()?;
         worker::submit(
             handle,
-            Box::new(move |session| {
-                let mut flags = 0;
-                let status = boundary(|| {
-                    flags = session.step(time)?;
-                    Ok(())
-                });
-                complete(status, flags);
-            }),
+            move |session| session.step(time),
+            move |result| match result {
+                Ok(flags) => complete(OK, flags, ""),
+                Err(Failure(status, message)) => complete(status, 0, &message),
+            },
         )
     })
 }
