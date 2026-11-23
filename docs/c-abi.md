@@ -42,7 +42,7 @@
 
 `set_difference_scale` 更新差分参数的播放速度或数值倍率。使用 `KATZE_MODEL_DIFFERENCE_SPEED` 或 `KATZE_MODEL_DIFFERENCE_VALUE` 指定倍率类型。参数名使用脚本编码，`parameter.data` 为 `NULL` 表示全部参数。脚本提交字典时，每条按键名顺序单独送达。普通模型任务和 FES 共用 `set_effects_mode`。`clear_effects` 结束正在播放的效果，保留已选差分键和下一次更新的淡变请求。
 
-普通模型任务绑定语音后，`update_lip_sync` 在 `frame` 前收到当前播放位置开始的一组无符号音量值。`playing` 为零表示语音结束或解绑。值数组只在回调期间有效。播放器按模型自身的口型规则使用这些值。若提供 `start_lip_track`，运行时先尝试 LPB，再尝试 LV 或 DBT。接受后，播放器通过 `frame` 的时钟和语音开始时间定位轨道。`KATZE_ABSENT` 继续尝试其他数据或回到 PCM。`update_lip_sync` 的停止通知适用于两种来源。
+普通模型任务绑定语音后，`update_lip_sync` 在 `frame` 前收到当前播放位置开始的一组无符号音量值。`playing` 为零表示语音结束或解绑。值数组只在回调期间有效。播放器按模型自身的口型规则使用这些值。若提供 `start_lip_track`，运行时先尝试 LPB，再尝试 LV 或 DBT。接受后，`seek_lip_track` 可在取帧前接收对应声音通道的已用逻辑刻度。`UINT32_MAX` 表示光标暂不可用。`KATZE_ABSENT` 继续尝试其他数据或回到 PCM。`update_lip_sync` 的停止通知适用于两种来源。
 
 普通模型的眨眼和口型开关通过可选的 `set_feature_mode` 传递，播放器将收到的原值与当前会话设置一起应用。`set_waiting_motion` 接收当前模型的待机动作名，`name.data` 为 `NULL` 时停止动作。`set_inertia_group` 接收脚本编码的组名和完整模式值，非零暂停该组惯性。模式变更时清除该组累积的运动。`group.data` 为 `NULL` 时恢复全部组的零模式，再按会话设置计算惯性。`refresh_effects` 通知宿主对该会话的所有现有模型重新应用效果设置，并保留各模型的覆盖值。`start_fade` 为下一次模型更新提交淡变时长，单位为毫秒，零表示直接应用。播放器在模型更新中开始和完成淡变，并按会话设置决定是否混合。`effects_active` 读取这一状态，单独的待应用请求返回 `KATZE_ABSENT`。
 

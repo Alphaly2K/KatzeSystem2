@@ -66,6 +66,8 @@ impl VoiceBinding {
                     }
                 };
                 if authored {
+                    let cursor = sound_command(host, sender, target, 220, [channel, 0, 0], None)?;
+                    player.seek_lip_track(cursor)?;
                     self.active = true;
                     return Ok(());
                 }

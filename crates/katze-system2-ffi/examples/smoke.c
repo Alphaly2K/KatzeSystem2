@@ -50,6 +50,7 @@ typedef struct Host {
     size_t model_body_defaults;
     size_t model_controls;
     size_t model_voice_updates, model_voice_nonzero, model_voice_stops, model_voice_tracks;
+    size_t model_voice_seeks;
     int model_authored_voice, model_host_filter;
     uint32_t model_filter;
     size_t model_pending_checks, model_presented;
@@ -803,6 +804,15 @@ static KatzeStatus start_actor_lip_track(uint64_t context, uint64_t token, uint3
     const uint8_t expected[] = {30, 0, 0, 0, 45, 0, 0, 0, 65, 0, 0, 0};
     assert(kind == KATZE_LIP_LEVEL);
     assert(data.len == sizeof(expected) && !memcmp(data.data, expected, sizeof(expected)));
+    return KATZE_OK;
+}
+
+static KatzeStatus seek_actor_lip_track(uint64_t context, uint64_t token, uint32_t tick) {
+    Host *host = host_of(context);
+    size_t call = host->model_voice_seeks++;
+    assert(token == 17 && host->model_authored_voice && call < 3);
+    assert(host->model_voice_tracks == (call == 0 ? 2u : 4u));
+    assert(tick == (call == 2 ? 1u : 0u));
     return KATZE_OK;
 }
 
@@ -1580,6 +1590,7 @@ int main(int argc, char *argv[]) {
         actor_model.clear_effects = clear_actor_effects;
         actor_model.update_lip_sync = update_actor_lip_sync;
         actor_model.start_lip_track = start_actor_lip_track;
+        actor_model.seek_lip_track = seek_actor_lip_track;
         actor_model.set_feature_mode = set_actor_feature_mode;
         actor_model.set_waiting_motion = set_actor_waiting_motion;
         actor_model.set_inertia_group = set_actor_inertia_group;
@@ -1610,6 +1621,7 @@ int main(int argc, char *argv[]) {
         assert(actor.model_voice_stops == 1);
         assert(actor.model_voice_tracks == (authored ? 4u : 0u));
         assert(actor.model_voice_updates == (authored ? 0u : 3u));
+        assert(actor.model_voice_seeks == (authored ? 3u : 0u));
         assert((actor.model_voice_nonzero != 0) == !authored);
         assert(actor.model_opened == 1 && actor.model_options == 1 && actor.model_controls == 35 && actor.model_pending_checks == 8);
         must(api->destroy(actor.session));

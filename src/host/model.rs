@@ -135,6 +135,12 @@ pub trait ModelPlayer {
         Ok(false)
     }
 
+    /// Advance a stored lip track to the sound channel's elapsed logical tick.
+    /// `u32::MAX` means a channel transition has suspended the cursor.
+    fn seek_lip_track(&mut self, _tick: u32) -> Result<()> {
+        Ok(())
+    }
+
     /// Update lip playback before sampling a frame. `levels` begins at the
     /// voice playback cursor and replaces an authored track. `None` stops
     /// lip playback from either source.

@@ -401,6 +401,9 @@ typedef struct KatzeModelHost {
      * sepia and negative. Other values disable the filter. ABSENT requires
      * unfiltered frames so the runtime can filter the composited frame. */
     KatzeStatus (*set_color_filter)(uint64_t context, uint64_t token, uint32_t mode);
+    /* While an accepted track is playing, supply its elapsed logical sound
+     * tick before each model frame. UINT32_MAX suspends the cursor. */
+    KatzeStatus (*seek_lip_track)(uint64_t context, uint64_t token, uint32_t tick);
 } KatzeModelHost;
 
 /* All callbacks are optional. The toggle receives the current fullscreen flag

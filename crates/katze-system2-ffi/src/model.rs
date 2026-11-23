@@ -82,6 +82,7 @@ pub struct ModelHostCallbacks {
     refresh_effects: Option<unsafe extern "C" fn(u64) -> Status>,
     start_fade: Option<SetMode>,
     set_color_filter: Option<SetMode>,
+    seek_lip_track: Option<SetMode>,
 }
 
 #[derive(Clone, Copy)]
@@ -277,6 +278,17 @@ impl ModelPlayer for Player {
             )
         };
         available(status, "start lip track")
+    }
+
+    fn seek_lip_track(&mut self, tick: u32) -> Result<()> {
+        let callbacks = self.services.callbacks;
+        if let Some(callback) = callbacks.seek_lip_track {
+            available(
+                unsafe { callback(callbacks.context, self.token, tick) },
+                "seek lip track",
+            )?;
+        }
+        Ok(())
     }
 
     fn update_lip_sync(&mut self, levels: Option<&[u32]>) -> Result<()> {

@@ -276,6 +276,20 @@ impl TaskObject for SoundObject {
                 *output = u32::from(self.audio.is_playing(command.data[0]));
                 return Ok(CommandOutcome::finished(false));
             }
+            220 => {
+                *output = self
+                    .audio
+                    .property_channel(command.data[0])
+                    .map_or(u32::MAX, |index| {
+                        let sound = &self.audio.channels[index];
+                        if sound.allocation_flags[0] != 0 || sound.deferred_control.is_some() {
+                            u32::MAX
+                        } else {
+                            sound.clock.elapsed
+                        }
+                    });
+                return Ok(CommandOutcome::finished(false));
+            }
             221..=223 => {
                 *output = 0;
                 if let Some(index) = self.audio.property_channel(command.data[0]) {
