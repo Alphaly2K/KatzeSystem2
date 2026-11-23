@@ -433,6 +433,31 @@ pub fn present_with(
     })
 }
 
+/// Queue native presentation on the session thread. The completion must not
+/// enter the session API.
+#[doc(hidden)]
+pub fn present_async_with(
+    handle: Handle,
+    render: impl FnOnce(
+        &katze_system2::host::graphics::DrawList,
+        &mut katze_system2::host::graphics::FrameCanvas<'_>,
+        [u32; 2],
+        Option<katze_system2::host::graphics::SequenceCapture<'_>>,
+    ) -> katze_system2::Result<()>
+    + Send
+    + 'static,
+    complete: impl FnOnce(Status) + Send + 'static,
+) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        worker::submit(
+            handle,
+            move |session| session.present_with(render),
+            move |result| complete(result.map_or_else(|Failure(status, _)| status, |()| OK)),
+        )
+    })
+}
+
 extern "C" fn present(handle: Handle) -> Status {
     boundary(|| {
         worker::check_caller()?;

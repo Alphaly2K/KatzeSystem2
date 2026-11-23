@@ -12,8 +12,11 @@ use ::metal::{
         runtime::{Object, Sel},
     },
 };
-use katze_system2::{Error, host::graphics::GraphicsBackend};
-use katze_system2_ffi::{Handle, present_with, step_async};
+use katze_system2::{
+    Error, Result,
+    host::graphics::{DrawList, FrameCanvas, GraphicsBackend, SequenceCapture},
+};
+use katze_system2_ffi::{Handle, present_async_with, present_with, step_async};
 use renderer::Renderer;
 use std::{
     ffi::c_void,
@@ -24,7 +27,7 @@ use std::{
 pub(super) type SharedTexture = Arc<Mutex<Option<Output>>>;
 
 pub(super) struct Output {
-    renderer: Renderer,
+    pub(super) renderer: Renderer,
     texture: Texture,
 }
 
@@ -96,18 +99,51 @@ pub unsafe extern "C" fn katze_game_present_surface(info: *const c_void, session
     }
     let output = unsafe { &*info.cast::<Host>() }.shared_texture.clone();
     present_with(session, move |list, canvas, size, capture| {
-        autoreleasepool(|| {
-            let mut output = output.lock().unwrap_or_else(|e| e.into_inner());
-            let Output { renderer, texture } = output
-                .as_mut()
-                .ok_or_else(|| Error::new(0, "No shared Metal surface is attached"))?;
-            renderer.render_to_texture(list, canvas, size, texture)?;
-            if let Some(capture) = capture {
-                let pixels = renderer.render(list, canvas, size)?;
-                capture.write_bgra(size, pixels.stride(), pixels.pixels())?;
-            }
-            Ok(())
-        })
+        render_surface(&output, list, canvas, size, capture)
+    })
+}
+
+/// # Safety
+/// `info` is the live mount for `session`. Follow the asynchronous step rules
+/// for the callback and access to the mount.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn katze_game_present_surface_async(
+    info: *const c_void,
+    session: Handle,
+    finished: Option<unsafe extern "C" fn(i32)>,
+) -> i32 {
+    let Some(finished) = finished else {
+        return INVALID;
+    };
+    if info.is_null() {
+        return INVALID;
+    }
+    let output = unsafe { &*info.cast::<Host>() }.shared_texture.clone();
+    present_async_with(
+        session,
+        move |list, canvas, size, capture| render_surface(&output, list, canvas, size, capture),
+        move |status| unsafe { finished(status) },
+    )
+}
+
+fn render_surface(
+    output: &SharedTexture,
+    list: &DrawList,
+    canvas: &mut FrameCanvas<'_>,
+    size: [u32; 2],
+    capture: Option<SequenceCapture<'_>>,
+) -> Result<()> {
+    autoreleasepool(|| {
+        let mut output = output.lock().unwrap_or_else(|e| e.into_inner());
+        let Output { renderer, texture } = output
+            .as_mut()
+            .ok_or_else(|| Error::new(0, "No shared Metal surface is attached"))?;
+        renderer.render_to_texture(list, canvas, size, texture)?;
+        if let Some(capture) = capture {
+            let pixels = renderer.render(list, canvas, size)?;
+            capture.write_bgra(size, pixels.stride(), pixels.pixels())?;
+        }
+        Ok(())
     })
 }
 

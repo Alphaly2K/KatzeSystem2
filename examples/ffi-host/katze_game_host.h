@@ -29,6 +29,10 @@ size_t katze_game_pixels(const KatzeCreateInfo *, uint8_t *output, size_t capaci
 KatzeStatus katze_game_attach_surface(const KatzeCreateInfo *, void *surface,
                                      uint32_t width, uint32_t height);
 KatzeStatus katze_game_present_surface(const KatzeCreateInfo *, KatzeSession);
+/* Queue a Metal presentation under the asynchronous step rules below.
+ * The completion reports the status after GPU work finishes. */
+KatzeStatus katze_game_present_surface_async(const KatzeCreateInfo *, KatzeSession,
+                                            void (*finished)(KatzeStatus));
 /* Submit one step with increment 1. On success, finished is called once on the
  * session thread. Keep it callable through destroy. It must return without
  * waiting for the caller or reentering the session API. Access the mount only

@@ -172,7 +172,10 @@ unsafe extern "C" fn close(context: u64, token: u64) {
     }
 }
 
-fn render_frame(frame: &Frame) -> katze_system2::Result<graphics::Surface> {
+fn render_frame(
+    frame: &Frame,
+    backend: &mut dyn GraphicsBackend,
+) -> katze_system2::Result<graphics::Surface> {
     let textures = if frame.texture_count == 0 {
         &[]
     } else {
@@ -231,7 +234,7 @@ fn render_frame(frame: &Frame) -> katze_system2::Result<graphics::Surface> {
         });
     }
     let mut canvas = RenderTarget::new([1, 1])?;
-    SoftwareBackend.render(
+    backend.render(
         &draw,
         &mut canvas.frame_canvas(),
         [frame.width, frame.height],
@@ -246,7 +249,24 @@ unsafe extern "C" fn render(
     capacity: usize,
 ) -> i32 {
     let (host, frame) = unsafe { (&mut *(context as *mut Host), &*frame) };
-    let picture = match render_frame(frame) {
+    #[cfg(target_os = "macos")]
+    if purpose == 2 && !out.is_null() {
+        let mut surface = host
+            .shared_texture
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(output) = surface.as_mut() {
+            match render_frame(frame, &mut output.renderer) {
+                Ok(picture) if picture.pixels().len() == capacity => {
+                    unsafe { ptr::copy_nonoverlapping(picture.pixels().as_ptr(), out, capacity) };
+                    return OK;
+                }
+                Ok(_) => return INVALID,
+                Err(error) => eprintln!("Metal readback: {error}"),
+            }
+        }
+    }
+    let picture = match render_frame(frame, &mut SoftwareBackend) {
         Ok(picture) => picture,
         Err(error) => {
             eprintln!("render: {error}");
