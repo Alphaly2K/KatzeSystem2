@@ -112,16 +112,18 @@ pub(super) fn call<T: Send + 'static>(
     let job = Box::new(move |session: &mut Session| {
         let _ = send.send(run(session));
     });
-    {
-        // Accept work and detach a destroyed handle under the same lock.
-        let sessions = SESSIONS.lock().map_err(|_| Failure::internal())?;
-        let worker = sessions.live.get(&handle).ok_or_else(Failure::bad_handle)?;
-        worker
-            .queue
-            .send(job)
-            .map_err(|_| Failure::worker_stopped())?;
-    }
+    submit(handle, job)?;
     receive.recv().map_err(|_| Failure::worker_stopped())?
+}
+
+pub(super) fn submit(handle: Handle, job: Job) -> FfiResult<()> {
+    // Accept work and detach a destroyed handle under the same lock.
+    let sessions = SESSIONS.lock().map_err(|_| Failure::internal())?;
+    let worker = sessions.live.get(&handle).ok_or_else(Failure::bad_handle)?;
+    worker
+        .queue
+        .send(job)
+        .map_err(|_| Failure::worker_stopped())
 }
 
 pub(super) fn mix(handle: Handle, rate: u32, count: usize) -> FfiResult<Vec<f32>> {

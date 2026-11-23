@@ -173,7 +173,7 @@ impl Renderer {
         };
         self.prepare(triangles, canvas, size, filter)?;
         let command = self.queue.new_command_buffer();
-        self.encode(command, drawable.texture(), triangles, canvas, filter);
+        self.encode(command, drawable.texture(), triangles, canvas, filter, size);
         command.present_drawable(drawable);
         command.commit();
         self.previous = Some(command.to_owned());
@@ -198,7 +198,7 @@ impl Renderer {
         }
         let target = self.offscreen.as_deref().unwrap();
         let command = self.queue.new_command_buffer();
-        self.encode(command, target, triangles, canvas, filter);
+        self.encode(command, target, triangles, canvas, filter, size);
         if target.storage_mode() == MTLStorageMode::Managed {
             let blit = command.new_blit_command_encoder();
             blit.synchronize_resource(target);
@@ -214,6 +214,28 @@ impl Renderer {
             0,
         );
         Ok(surface)
+    }
+
+    pub fn device(&self) -> &DeviceRef {
+        &self.device
+    }
+
+    /// Submit a frame to a host-owned texture and wait before handing it to
+    /// another presenter. The texture extent may differ from the game extent.
+    pub fn render_to_texture(
+        &mut self,
+        list: &DrawList,
+        canvas: &mut FrameCanvas<'_>,
+        size: [u32; 2],
+        target: &TextureRef,
+    ) -> Result<()> {
+        validate_size(size)?;
+        self.prepare(&list.commands, canvas, size, list.filter)?;
+        let command = self.queue.new_command_buffer();
+        self.encode(command, target, &list.commands, canvas, list.filter, size);
+        command.commit();
+        self.previous = Some(command.to_owned());
+        self.wait()
     }
 
     fn prepare(
@@ -385,6 +407,7 @@ impl Renderer {
         triangles: &[DrawCommand],
         canvas: &FrameCanvas<'_>,
         filter: TextureFilter,
+        size: [u32; 2],
     ) {
         let descriptor = RenderPassDescriptor::new();
         let color = descriptor.color_attachments().object_at(0).unwrap();
@@ -398,7 +421,9 @@ impl Renderer {
         let mut sampler_index = usize::MAX;
         encoder.set_cull_mode(MTLCullMode::None);
         encoder.set_vertex_buffer(0, self.buffer.as_deref(), 0);
-        let bounds = Rect::from_xywh(0, 0, target.width() as i32, target.height() as i32);
+        let bounds = Rect::from_xywh(0, 0, size[0] as i32, size[1] as i32);
+        let scale_x = |x: i32| (x as u64 * target.width()).div_ceil(u64::from(size[0]));
+        let scale_y = |y: i32| (y as u64 * target.height()).div_ceil(u64::from(size[1]));
         for (index, triangle) in triangles.iter().enumerate() {
             if triangle.is_culled() {
                 continue;
@@ -423,11 +448,18 @@ impl Renderer {
             {
                 continue;
             }
+            let x = scale_x(clip.left);
+            let y = scale_y(clip.top);
+            let width = scale_x(clip.right) - x;
+            let height = scale_y(clip.bottom) - y;
+            if width == 0 || height == 0 {
+                continue;
+            }
             encoder.set_scissor_rect(MTLScissorRect {
-                x: clip.left as u64,
-                y: clip.top as u64,
-                width: (clip.right - clip.left) as u64,
-                height: (clip.bottom - clip.top) as u64,
+                x,
+                y,
+                width,
+                height,
             });
             let texture = triangle
                 .texture

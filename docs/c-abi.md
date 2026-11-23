@@ -87,3 +87,5 @@ cc -std=c11 -Wall -Wextra -Werror -pthread -I "$binding/include" \
 构建 `cargo build --locked --release -p katze-system2-example-host --features builtin-mpeg` 可得到带文件路由、系统回退字体、软件绘制、输入和隔离存档的示例动态库。这个宿主构建也提供 `katze_system2_get_api`，声明见 `examples/ffi-host/katze_game_host.h`。
 
 需要由示例宿主播放 PCM 时，构建时也启用 `device-audio`。把函数表中的 `mix_stereo` 传给 `katze_game_audio_start`，并在销毁会话前调用 `katze_game_audio_stop`。同一个会话在设备播放期间由设备消费 PCM。
+
+在 macOS，示例宿主可通过 `katze_game_attach_surface` 接收 BGRA IOSurface。`katze_game_present_surface` 在 GPU 完成后返回。输出尺寸可与逻辑尺寸不同，输入仍使用逻辑坐标。`katze_game_step_async` 可将一次推进提交到会话线程。收到完成通知前，宿主应缓存输入和窗口事件。回调与已接受的工作会在销毁前结束，独立混音可在推进期间继续。

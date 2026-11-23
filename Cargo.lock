@@ -430,6 +430,7 @@ dependencies = [
  "fontdb",
  "katze-system2",
  "katze-system2-ffi",
+ "metal",
  "roxmltree",
  "sdl2",
  "tempfile",

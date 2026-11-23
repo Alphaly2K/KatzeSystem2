@@ -386,6 +386,56 @@ unsafe extern "C" fn step(handle: Handle, time: *const FrameTime, flags: *mut u3
     })
 }
 
+/// Queue a step on the session thread and return once it is accepted.
+/// The completion runs on that thread and cannot enter the session API.
+#[doc(hidden)]
+pub fn step_async(
+    handle: Handle,
+    tick: u32,
+    system_time_ms: u32,
+    complete: impl FnOnce(Status, u32) + Send + 'static,
+) -> Status {
+    let time = FrameTime {
+        tick,
+        increment: 1,
+        system_time_ms,
+    };
+    boundary(|| {
+        worker::check_caller()?;
+        worker::submit(
+            handle,
+            Box::new(move |session| {
+                let mut flags = 0;
+                let status = boundary(|| {
+                    flags = session.step(time)?;
+                    Ok(())
+                });
+                complete(status, flags);
+            }),
+        )
+    })
+}
+
+/// Present with a native Rust host on the session thread. The draw list and
+/// canvas are borrowed for this call, including any requested capture.
+#[doc(hidden)]
+pub fn present_with(
+    handle: Handle,
+    render: impl FnOnce(
+        &katze_system2::host::graphics::DrawList,
+        &mut katze_system2::host::graphics::FrameCanvas<'_>,
+        [u32; 2],
+        Option<katze_system2::host::graphics::SequenceCapture<'_>>,
+    ) -> katze_system2::Result<()>
+    + Send
+    + 'static,
+) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        worker::call(handle, move |session| session.present_with(render))
+    })
+}
+
 extern "C" fn present(handle: Handle) -> Status {
     boundary(|| {
         worker::check_caller()?;

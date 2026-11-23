@@ -1,0 +1,129 @@
+#[allow(dead_code)]
+#[path = "../../desktop/src/support/metal.rs"]
+mod renderer;
+
+use super::{ERROR, Host, INVALID, OK};
+use ::metal::{
+    MTLPixelFormat, MTLStorageMode, MTLTextureUsage, Texture, TextureDescriptor,
+    foreign_types::ForeignType,
+    objc::{
+        Message,
+        rc::autoreleasepool,
+        runtime::{Object, Sel},
+    },
+};
+use katze_system2::{Error, host::graphics::GraphicsBackend};
+use katze_system2_ffi::{Handle, present_with, step_async};
+use renderer::Renderer;
+use std::{
+    ffi::c_void,
+    sync::{Arc, Mutex},
+};
+
+pub(super) type SharedTexture = Arc<Mutex<Option<Output>>>;
+
+pub(super) struct Output {
+    renderer: Renderer,
+    texture: Texture,
+}
+
+/// # Safety
+/// `info` is a live mount. A non-null `surface` is a live IOSurface that
+/// matches the supplied BGRA dimensions. Call between session operations.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn katze_game_attach_surface(
+    info: *const c_void,
+    surface: *mut c_void,
+    width: u32,
+    height: u32,
+) -> i32 {
+    if info.is_null() {
+        return INVALID;
+    }
+    let host = unsafe { &*info.cast::<Host>() };
+    let mut output = host
+        .shared_texture
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if surface.is_null() {
+        *output = None;
+        return OK;
+    }
+    if width == 0 || height == 0 || width > 16_384 || height > 16_384 {
+        return INVALID;
+    }
+    autoreleasepool(|| {
+        let renderer = match output.take() {
+            Some(output) => output.renderer,
+            None => match Renderer::new() {
+                Ok(renderer) => renderer,
+                Err(error) => {
+                    eprintln!("Metal: {error}");
+                    return ERROR;
+                }
+            },
+        };
+        let descriptor = TextureDescriptor::new();
+        descriptor.set_pixel_format(MTLPixelFormat::BGRA8Unorm);
+        descriptor.set_storage_mode(MTLStorageMode::Shared);
+        descriptor.set_usage(MTLTextureUsage::RenderTarget);
+        descriptor.set_width(u64::from(width));
+        descriptor.set_height(u64::from(height));
+        let texture: *mut Object = match unsafe {
+            renderer.device().send_message::<_, *mut Object>(
+                Sel::register("newTextureWithDescriptor:iosurface:plane:"),
+                (descriptor.as_ptr(), surface, 0u64),
+            )
+        } {
+            Ok(texture) if !texture.is_null() => texture,
+            _ => return ERROR,
+        };
+        *output = Some(Output {
+            renderer,
+            texture: unsafe { Texture::from_ptr(texture.cast()) },
+        });
+        OK
+    })
+}
+
+/// # Safety
+/// `info` is the live mount for `session`. Call between session operations.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn katze_game_present_surface(info: *const c_void, session: Handle) -> i32 {
+    if info.is_null() {
+        return INVALID;
+    }
+    let output = unsafe { &*info.cast::<Host>() }.shared_texture.clone();
+    present_with(session, move |list, canvas, size, capture| {
+        autoreleasepool(|| {
+            let mut output = output.lock().unwrap_or_else(|e| e.into_inner());
+            let Output { renderer, texture } = output
+                .as_mut()
+                .ok_or_else(|| Error::new(0, "No shared Metal surface is attached"))?;
+            renderer.render_to_texture(list, canvas, size, texture)?;
+            if let Some(capture) = capture {
+                let pixels = renderer.render(list, canvas, size)?;
+                capture.write_bgra(size, pixels.stride(), pixels.pixels())?;
+            }
+            Ok(())
+        })
+    })
+}
+
+/// # Safety
+/// `finished` must remain callable through session destruction. It must return
+/// without calling session functions or waiting for the submitting thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn katze_game_step_async(
+    session: Handle,
+    tick: u32,
+    milliseconds: u32,
+    finished: Option<unsafe extern "C" fn(i32, u32)>,
+) -> i32 {
+    let Some(finished) = finished else {
+        return INVALID;
+    };
+    step_async(session, tick, milliseconds, move |status, flags| unsafe {
+        finished(status, flags)
+    })
+}

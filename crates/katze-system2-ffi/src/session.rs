@@ -314,6 +314,21 @@ impl Session {
         Ok(accepted)
     }
 
+    pub(super) fn present_with(
+        &mut self,
+        render: impl FnOnce(
+            &katze_system2::host::graphics::DrawList,
+            &mut katze_system2::host::graphics::FrameCanvas<'_>,
+            [u32; 2],
+            Option<katze_system2::host::graphics::SequenceCapture<'_>>,
+        ) -> katze_system2::Result<()>,
+    ) -> FfiResult<()> {
+        let size = self.size;
+        self.game
+            .present_frame(|list, canvas, capture| render(list, canvas, size, capture))
+            .map_err(Failure::runtime)
+    }
+
     pub(super) fn present(&mut self) -> FfiResult<()> {
         self.game
             .present_frame(|list, canvas, capture| {

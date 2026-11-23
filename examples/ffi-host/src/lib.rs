@@ -5,6 +5,8 @@ mod support;
 #[cfg(feature = "device-audio")]
 mod audio;
 mod input;
+#[cfg(target_os = "macos")]
+mod metal;
 mod movie;
 mod storage;
 mod window;
@@ -52,6 +54,8 @@ struct Host {
     script_settings: Vec<u8>,
     font_views: Vec<Bytes>,
     picture: Option<graphics::Surface>,
+    #[cfg(target_os = "macos")]
+    shared_texture: metal::SharedTexture,
     open_sources: usize,
     window_callbacks: katze_system2_ffi::host_types::WindowHostCallbacks,
     window_actions: VecDeque<u32>,
@@ -385,6 +389,8 @@ fn mount(
         script_settings,
         font_views,
         picture: None,
+        #[cfg(target_os = "macos")]
+        shared_texture: Default::default(),
         open_sources: 0,
         window_callbacks: window::callbacks(),
         window_actions: VecDeque::new(),

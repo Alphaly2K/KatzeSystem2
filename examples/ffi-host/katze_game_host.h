@@ -23,6 +23,19 @@ KatzeStatus katze_game_set_model_host(const KatzeCreateInfo *, const KatzeModelH
  * Button source 0 denotes keyboard virtual keys. Source 1 denotes mouse codes
  * 1 (left), 2 (right), 3 (middle), 6 (wheel up) and 7 (wheel down). */
 size_t katze_game_pixels(const KatzeCreateInfo *, uint8_t *output, size_t capacity);
+#ifdef __APPLE__
+/* macOS Metal presentation. Supply a live IOSurface with the given BGRA
+ * dimensions or NULL to detach. Present completes the GPU work before return. */
+KatzeStatus katze_game_attach_surface(const KatzeCreateInfo *, void *surface,
+                                     uint32_t width, uint32_t height);
+KatzeStatus katze_game_present_surface(const KatzeCreateInfo *, KatzeSession);
+/* Submit one step with increment 1. On success, finished is called once on the
+ * session thread. Keep it callable through destroy. It must return without
+ * waiting for the caller or reentering the session API. Access the mount only
+ * after the completion. Detached audio may mix while a step is pending. */
+KatzeStatus katze_game_step_async(KatzeSession, uint32_t tick, uint32_t milliseconds,
+                                 void (*finished)(KatzeStatus, uint32_t flags));
+#endif
 void katze_game_pointer(const KatzeCreateInfo *, int32_t x, int32_t y, uint32_t active);
 void katze_game_button(const KatzeCreateInfo *, uint32_t source, uint32_t code, uint32_t down);
 void katze_game_focus(const KatzeCreateInfo *, uint32_t focused);
