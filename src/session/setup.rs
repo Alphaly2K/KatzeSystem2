@@ -210,7 +210,7 @@ impl GameSetup {
     }
 
     /// Select how media is decoded. Sessions default to inline decoding.
-    /// Bare WebAssembly targets use inline decoding for either setting.
+    /// Bare WebAssembly targets always use inline decoding.
     pub fn set_media_decode_mode(&mut self, mode: DecodeMode) {
         self.0.set_media_decode_mode(mode);
     }

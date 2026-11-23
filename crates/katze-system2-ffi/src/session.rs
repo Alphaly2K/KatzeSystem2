@@ -12,6 +12,7 @@ use katze_system2::{
         font::Fonts,
         graphics::{Rect, Surface},
         input::DeviceBinding,
+        media::DecodeMode,
         resources::ArchiveConfig,
         storage::{FolderPaths, ScriptSettings},
     },
@@ -99,6 +100,7 @@ impl Create {
         system: Option<SystemHostCallbacks>,
     ) -> FfiResult<(Session, Option<Mixer>)> {
         let mut setup = GameSetup::standard().map_err(Failure::runtime)?;
+        setup.set_media_decode_mode(DecodeMode::SessionBound);
         let optional = |bytes: &Vec<u8>| (!bytes.is_empty()).then_some(());
         let size = setup
             .configure_startup(

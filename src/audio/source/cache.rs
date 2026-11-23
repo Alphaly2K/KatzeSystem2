@@ -9,6 +9,7 @@ const BUDGET: usize = 8 * 1024 * 1024;
 pub(in crate::audio) struct Cache {
     entries: VecDeque<Entry>,
     bytes: usize,
+    workers: super::stream::Workers,
 }
 
 struct Entry {
@@ -28,6 +29,10 @@ enum Prepared {
 }
 
 impl Cache {
+    pub(in crate::audio) fn load_on_session(&mut self, source: SharedSource) -> Result<Source> {
+        Source::from_vorbis_on_session(source, &mut self.workers)
+    }
+
     pub(in crate::audio) fn load(&mut self, source: SharedSource, whole: bool) -> Result<Source> {
         let Some(key) = source.snapshot() else {
             return Source::from_vorbis(source, whole);
@@ -93,8 +98,12 @@ impl Prepared {
                 let first = samples.len() / *channels as usize;
                 let mut decoder = None;
                 let pending = source.clone();
-                let stream =
-                    Stream::new(*channels, *frames, samples.clone(), source, move |seek| {
+                let stream = Stream::new(
+                    *channels,
+                    *frames,
+                    samples.clone(),
+                    source,
+                    move |seek| {
                         // 缓存只持有初始采样；每个预取窗口独立进入余下的流。
                         if decoder.is_none() {
                             let mut reader = VorbisDecoder::from_shared(pending.clone())?;
@@ -104,7 +113,9 @@ impl Prepared {
                             reader.seek_frame(frame)?;
                         }
                         decoder.as_mut().unwrap().read_packet()
-                    })?;
+                    },
+                    None,
+                )?;
                 Ok(Source {
                     rate: *rate,
                     channels: *channels,

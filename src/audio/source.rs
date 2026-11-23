@@ -1,12 +1,12 @@
 use super::{Pcm, VorbisDecoder};
-use crate::host::storage::SharedSource;
+use crate::host::storage::{ReadSource, SharedSource};
 use crate::{Error, Result, read};
 use std::sync::Arc;
 
 mod cache;
 mod stream;
 pub(super) use cache::Cache;
-use stream::Stream;
+use stream::{Stream, Workers};
 
 /// 可重复读取的音频来源；流式 Vorbis 先准备四秒采样，再由独立线程按需预取。
 #[derive(Clone)]
@@ -36,7 +36,39 @@ impl From<Pcm> for Source {
 
 impl Source {
     pub fn from_vorbis(source: SharedSource, whole: bool) -> Result<Self> {
-        let mut decoder = VorbisDecoder::from_shared(source.clone())?;
+        let decoder = VorbisDecoder::from_shared(source.clone())?;
+        Self::prepare(source, decoder, whole, None)
+    }
+
+    fn from_vorbis_on_session(source: SharedSource, workers: &mut Workers) -> Result<Self> {
+        let decoder = VorbisDecoder::from_shared(source.clone())?;
+        if super::pcm::sample_count(decoder.frames(), decoder.channels()).is_ok() {
+            return Self::prepare(source, decoder, true, None);
+        }
+        // Release the host source here. The worker and mixer only retain owned bytes.
+        let length = source.len()?;
+        if length > read::MAX_BYTES as u64 {
+            return Err(Error::new(0, "Ogg Vorbis 数据超过读取上限"));
+        }
+        let mut encoded = vec![0; length as usize];
+        let mut offset = 0;
+        for chunk in encoded.chunks_mut(1 << 20) {
+            source.read_exact_at(offset, chunk)?;
+            offset += chunk.len() as u64;
+        }
+        drop(decoder);
+        drop(source);
+        let owned: SharedSource = Arc::new(encoded);
+        let decoder = VorbisDecoder::from_shared(owned.clone())?;
+        Self::prepare(owned, decoder, false, Some(workers))
+    }
+
+    fn prepare(
+        source: SharedSource,
+        mut decoder: VorbisDecoder<'static, dyn ReadSource>,
+        whole: bool,
+        workers: Option<&mut Workers>,
+    ) -> Result<Self> {
         let rate = decoder.sample_rate();
         let channels = decoder.channels();
         let frames = decoder.frames();
@@ -56,12 +88,19 @@ impl Source {
             };
             samples.extend(packet);
         }
-        let stream = Stream::new(channels, frames, samples.into(), source, move |seek| {
-            if let Some(frame) = seek {
-                decoder.seek_frame(frame)?;
-            }
-            decoder.read_packet()
-        })?;
+        let stream = Stream::new(
+            channels,
+            frames,
+            samples.into(),
+            source,
+            move |seek| {
+                if let Some(frame) = seek {
+                    decoder.seek_frame(frame)?;
+                }
+                decoder.read_packet()
+            },
+            workers,
+        )?;
         Ok(Self {
             rate,
             channels,
@@ -129,7 +168,14 @@ impl Source {
         prefix: Vec<i16>,
         next: impl FnMut(Option<usize>) -> Result<Option<Vec<i16>>> + Send + 'static,
     ) -> Result<Self> {
-        let stream = Stream::new(channels, frames, prefix.into(), Arc::new(Vec::new()), next)?;
+        let stream = Stream::new(
+            channels,
+            frames,
+            prefix.into(),
+            Arc::new(Vec::new()),
+            next,
+            None,
+        )?;
         Ok(Self {
             rate,
             channels,
@@ -144,6 +190,74 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn oversized_stream_releases_host_source_before_prefetch_and_stops_with_session() {
+        struct HostSource(Vec<u8>, std::thread::ThreadId, mpsc::Sender<()>);
+
+        impl ReadSource for HostSource {
+            fn len(&self) -> Result<u64> {
+                assert_eq!(std::thread::current().id(), self.1);
+                Ok(self.0.len() as u64)
+            }
+
+            fn read_at(&self, offset: u64, output: &mut [u8]) -> Result<usize> {
+                assert_eq!(std::thread::current().id(), self.1);
+                self.0.read_at(offset, output)
+            }
+        }
+
+        impl Drop for HostSource {
+            fn drop(&mut self) {
+                assert_eq!(std::thread::current().id(), self.1);
+                self.2.send(()).unwrap();
+            }
+        }
+
+        let bytes = include_bytes!("../../tests/fixtures/audio/stereo-8000-stream.ogg");
+        let expected = super::super::decode_vorbis(bytes).unwrap();
+        let mut oversized = bytes.to_vec();
+        // Only the declared length needs to cross the cap. Play from the valid
+        // leading pages and leave the synthetic tail unread.
+        let last_page = bytes.windows(4).rposition(|page| page == b"OggS").unwrap();
+        let frames = read::MAX_BYTES / 4 + 1;
+        oversized[last_page + 6..last_page + 14].copy_from_slice(&(frames as u64).to_le_bytes());
+        oversized[last_page + 22..last_page + 26].fill(0);
+        let mut crc = 0u32;
+        for &byte in &oversized[last_page..] {
+            crc ^= u32::from(byte) << 24;
+            for _ in 0..8 {
+                let high_bit = crc & (1 << 31) != 0;
+                crc <<= 1;
+                if high_bit {
+                    crc ^= 0x04c11db7;
+                }
+            }
+        }
+        oversized[last_page + 22..last_page + 26].copy_from_slice(&crc.to_le_bytes());
+        let (closed, close) = mpsc::channel();
+        let mut cache = Cache::default();
+        let source = cache
+            .load_on_session(Arc::new(HostSource(
+                oversized,
+                std::thread::current().id(),
+                closed,
+            )))
+            .unwrap();
+        close.try_recv().unwrap();
+        assert_eq!(source.frames(), frames);
+        assert!(source.pcm().is_err());
+        let start = 33_000;
+        let mut output = [0; 512];
+        source.read_frames(start, &mut output).unwrap();
+        assert_eq!(
+            output,
+            expected.samples()[start * 2..start * 2 + output.len()]
+        );
+
+        drop(cache);
+        assert!(source.read_frames(start, &mut output).is_err());
+    }
 
     #[test]
     fn streaming_stereo_seeks_across_prefetch_windows_without_changing_samples() {

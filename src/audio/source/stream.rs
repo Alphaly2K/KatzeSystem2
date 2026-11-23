@@ -5,14 +5,53 @@ use std::{
     collections::VecDeque,
     ops::Range,
     sync::{
-        Arc, Condvar, Mutex, OnceLock,
+        Arc, Condvar, Mutex, OnceLock, Weak,
         atomic::{AtomicBool, Ordering},
     },
-    thread::{self, Thread},
+    thread::{self, JoinHandle, Thread},
 };
 
 pub(super) struct Stream {
     pub(super) state: Arc<Shared>,
+}
+
+#[derive(Default)]
+pub(in crate::audio) struct Workers(Vec<Worker>);
+
+struct Worker {
+    state: Weak<Shared>,
+    handle: JoinHandle<()>,
+}
+
+impl Workers {
+    fn register(&mut self, state: &Arc<Shared>, handle: JoinHandle<()>) {
+        let mut index = 0;
+        while index < self.0.len() {
+            if self.0[index].handle.is_finished() {
+                let _ = self.0.swap_remove(index).handle.join();
+            } else {
+                index += 1;
+            }
+        }
+        self.0.push(Worker {
+            state: Arc::downgrade(state),
+            handle,
+        });
+    }
+}
+
+impl Drop for Workers {
+    fn drop(&mut self) {
+        for worker in self.0.drain(..) {
+            if let Some(state) = worker.state.upgrade() {
+                let _buffer = state.buffer.lock().unwrap_or_else(|e| e.into_inner());
+                state.cancelled.store(true, Ordering::Release);
+                state.changed.notify_all();
+                state.wake();
+            }
+            let _ = worker.handle.join();
+        }
+    }
 }
 
 pub(super) struct Shared {
@@ -52,6 +91,7 @@ impl Stream {
         prefix: Arc<[i16]>,
         source: SharedSource,
         next: impl FnMut(Option<usize>) -> Result<Option<Vec<i16>>> + Send + 'static,
+        workers: Option<&mut Workers>,
     ) -> Result<Self> {
         let end = prefix.len();
         let state = Arc::new(Shared {
@@ -93,6 +133,9 @@ impl Stream {
             })
             .map_err(|error| Error::new(0, format!("声音预取线程创建失败：{error}")))?;
         let _ = state.worker.set(handle.thread().clone());
+        if let Some(workers) = workers {
+            workers.register(&state, handle);
+        }
         Ok(Self { state })
     }
 
@@ -135,6 +178,9 @@ impl Stream {
             };
             if let Some(Ok(pcm)) = shared.complete.get() {
                 return copy(pcm, output);
+            }
+            if shared.cancelled.load(Ordering::Acquire) {
+                return Err(Error::new(0, "声音预取会话已关闭"));
             }
             if let Some(error) = &buffer.error {
                 return Err(error.clone());

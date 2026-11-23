@@ -1,5 +1,5 @@
 use super::{SoundState, Source, playback::Playback};
-use crate::host::resources::ResourceServices;
+use crate::host::{media::DecodeMode, resources::ResourceServices};
 use crate::resource::ResourceMode;
 use crate::{Error, Result, read};
 
@@ -64,8 +64,8 @@ impl SoundState {
         sound.resampler = super::mix::Resampler::default();
         self.output_replace(physical as usize);
         let sound = &mut self.channels[physical as usize];
-        let decode_whole = whole || self.decode_mode.uses_inline();
-        if let Some(pcm) = load_source(&mut self.sources, services, name, decode_whole)? {
+        if let Some(pcm) = load_source(&mut self.sources, services, name, whole, self.decode_mode)?
+        {
             let mut playback = Playback::new(&pcm, whole, options)?;
             playback.prepare_signal(&pcm, sound.signal_enabled)?;
             sound.file.extend_from_slice(name);
@@ -134,6 +134,7 @@ fn load_source(
     services: &mut dyn ResourceServices,
     file: &[u8],
     whole: bool,
+    mode: DecodeMode,
 ) -> Result<Option<Source>> {
     let Some(source) = services.open(file, ResourceMode::LooseFirst)? else {
         return Ok(None);
@@ -141,7 +142,13 @@ fn load_source(
     if source.is_empty()? {
         return Ok(None);
     }
-    cache.load(source, whole).map(Some)
+    if mode == DecodeMode::SessionBound
+        && !whole
+        && !cfg!(all(target_family = "wasm", target_os = "unknown"))
+    {
+        return cache.load_on_session(source).map(Some);
+    }
+    cache.load(source, whole || mode.uses_inline()).map(Some)
 }
 
 fn load_metadata(
