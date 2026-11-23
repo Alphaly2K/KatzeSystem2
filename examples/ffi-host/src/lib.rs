@@ -31,7 +31,8 @@ const INVALID: i32 = -1;
 const ERROR: i32 = -5;
 
 use katze_system2_ffi::host_types::{
-    Bytes, CreateInfo, FolderPathsInput, Frame, HostCallbacks, OpenRequest, OpenedSource, Utf16,
+    Bytes, CreateInfo, DateTime, FolderPathsInput, Frame, HostCallbacks, OpenRequest, OpenedSource,
+    SystemHostCallbacks, Utf16,
 };
 
 #[repr(C)]
@@ -53,6 +54,7 @@ struct Host {
     open_sources: usize,
     window_callbacks: katze_system2_ffi::host_types::WindowHostCallbacks,
     window_actions: VecDeque<u32>,
+    system_callbacks: SystemHostCallbacks,
     input: Device,
 }
 
@@ -251,6 +253,22 @@ unsafe extern "C" fn render(
     OK
 }
 
+unsafe extern "C" fn local_time(_: u64, out: *mut DateTime) -> u32 {
+    let time = support::local_date_time();
+    unsafe {
+        *out = DateTime {
+            year: time.year,
+            month: time.month,
+            weekday: time.weekday,
+            day: time.day,
+            hour: time.hour,
+            minute: time.minute,
+            second: time.second,
+        };
+    }
+    1
+}
+
 fn fallback_fonts() -> Vec<Vec<u8>> {
     use fontdb::{Database, Family, Query, Source};
     let mut database = Database::new();
@@ -369,6 +387,7 @@ fn mount(
         open_sources: 0,
         window_callbacks: window::callbacks(),
         window_actions: VecDeque::new(),
+        system_callbacks: SystemHostCallbacks::with_local_time(local_time),
         input: Device::default(),
     });
     host.callbacks.context = (&mut *host as *mut Host) as u64;
@@ -383,6 +402,7 @@ fn mount(
         flags: 1,
         host: &host.callbacks,
         window: &host.window_callbacks,
+        system: &host.system_callbacks,
         startup_xml: Bytes::of(host.game.startup.as_bytes()),
         entry: Bytes::of(host.game.start.as_bytes()),
         game_defaults_xml: Bytes::of(&host.defaults),

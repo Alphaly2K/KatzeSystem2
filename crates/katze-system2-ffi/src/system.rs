@@ -11,13 +11,13 @@ use katze_system2::{
 #[repr(C)]
 #[derive(Default)]
 pub struct DateTime {
-    year: u16,
-    month: u16,
-    weekday: u16,
-    day: u16,
-    hour: u16,
-    minute: u16,
-    second: u16,
+    pub year: u16,
+    pub month: u16,
+    pub weekday: u16,
+    pub day: u16,
+    pub hour: u16,
+    pub minute: u16,
+    pub second: u16,
 }
 
 type LocalTime = unsafe extern "C" fn(u64, *mut DateTime) -> u32;
@@ -53,6 +53,14 @@ pub struct SystemHostCallbacks {
 }
 
 impl SystemHostCallbacks {
+    pub fn with_local_time(callback: LocalTime) -> Self {
+        Self {
+            struct_size: size_of::<Self>() as u32,
+            local_date_time: Some(callback),
+            ..Self::default()
+        }
+    }
+
     pub(super) unsafe fn read(info: *const Self) -> FfiResult<Self> {
         let info = unsafe { read_info(info)? };
         if info.reserved != 0 {

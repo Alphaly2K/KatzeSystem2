@@ -20,6 +20,7 @@ pub mod host_types {
         InputOperation, InputState, KeyBinding, Name, OpenRequest, OpenedSource, StoreMetadata,
         StoreOperation, StoreRequest,
     };
+    pub use super::system::{DateTime, SystemHostCallbacks};
     pub use super::window::WindowHostCallbacks;
     pub use super::{Bytes, CreateInfo, FolderPathsInput, HostCallbacks, Utf16};
 }
