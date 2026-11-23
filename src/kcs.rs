@@ -1260,29 +1260,38 @@ impl Interpreter {
                 .boundaries
                 .get(&self.pc)
                 .ok_or_else(|| Error::new(self.pc, "PC 不在指令边界"))?;
-            let ins = self.program.instructions[i].clone();
-            if ins.opcode == 0x3b {
+            let Instruction {
+                offset,
+                opcode,
+                operands,
+            } = &self.program.instructions[i];
+            let (offset, opcode) = (*offset, *opcode);
+            if opcode == 0x3b {
                 return Ok(Step::Halted);
             }
-            if self.execution_mode == 3 && ins.opcode == 0x2a {
+            if self.execution_mode == 3 && opcode == 0x2a {
                 self.execution_mode = 1;
                 self.debug.step_over_return = Some(self.pc as u32 + 11);
             }
-            self.pc += 1 + 5 * ins.operands.len();
-            let a = &ins.operands;
-            match ins.opcode {
+            self.pc += 1 + 5 * operands.len();
+            // The parser admits at most three operands per instruction.
+            let mut decoded = [Operand {
+                flags: 0,
+                payload: 0,
+            }; 3];
+            let a = &mut decoded[..operands.len()];
+            a.copy_from_slice(operands);
+            match opcode {
                 0x00 => (),
                 0x01..=0x07 | 0x09..=0x0b | 0x0d..=0x14 => {
                     let left = self.value(a[0])?;
                     let right = self.value(a[1])?;
-                    let n = numeric::binary(
-                        ins.opcode, left, right, a[0].flags, a[1].flags, ins.offset,
-                    )?;
+                    let n = numeric::binary(opcode, left, right, a[0].flags, a[1].flags, offset)?;
                     self.push(n)?;
                 }
                 0x08 | 0x0c | 0x1a => {
                     let n = self.value(a[0])?;
-                    self.push(match ins.opcode {
+                    self.push(match opcode {
                         8 => !n,
                         12 => (n == 0) as u32,
                         _ if a[0].flags & 4 != 0 => n ^ 0x8000_0000,
@@ -1304,14 +1313,14 @@ impl Interpreter {
                     let target = self.raw(a[0])?;
                     let old = read::u32_at(&self.read(target, 4)?, 0)?;
                     let width = width(a[0].flags & 0x7f)?;
-                    let subtract = matches!(ins.opcode, 0x17 | 0x19);
+                    let subtract = matches!(opcode, 0x17 | 0x19);
                     let result = if a[0].flags & 15 == 4 {
                         numeric::float(if subtract { 2 } else { 1 }, old, 1f32.to_bits())
                     } else {
                         old.wrapping_add(if subtract { u32::MAX } else { 1 })
                     };
                     self.write(target, &result.to_le_bytes()[..width])?;
-                    let result = if ins.opcode >= 0x18 {
+                    let result = if opcode >= 0x18 {
                         old
                     } else {
                         read::u32_at(&self.read(target, 4)?, 0)?
@@ -1322,9 +1331,7 @@ impl Interpreter {
                     let target = self.raw(a[0])?;
                     let right = self.value(a[1])?;
                     let left = read::u32_at(&self.read(target, 4)?, 0)?;
-                    let n = numeric::binary(
-                        ins.opcode, left, right, a[0].flags, a[1].flags, ins.offset,
-                    )?;
+                    let n = numeric::binary(opcode, left, right, a[0].flags, a[1].flags, offset)?;
                     self.write(target, &n.to_le_bytes()[..width(a[0].flags)?])?;
                     self.push(n)?;
                 }
@@ -1344,11 +1351,11 @@ impl Interpreter {
                 }
                 0x27..=0x29 => {
                     let target = self.value(a[0])?;
-                    let jump = if ins.opcode == 0x29 {
+                    let jump = if opcode == 0x29 {
                         true
                     } else {
                         let v = self.pop()?;
-                        if ins.opcode == 0x27 { v == 0 } else { v != 0 }
+                        if opcode == 0x27 { v == 0 } else { v != 0 }
                     };
                     self.sp = self.frame_top;
                     if jump {
@@ -1359,7 +1366,7 @@ impl Interpreter {
                     let target = self.value(a[0])?;
                     let bytes = self.value(a[1])? as usize;
                     if bytes > self.sp - self.frame_top {
-                        return Err(Error::new(ins.offset, "KCS 调用参数下溢"));
+                        return Err(Error::new(offset, "KCS 调用参数下溢"));
                     }
                     let base = self.sp - bytes;
                     self.push(self.pc as u32)?;
@@ -1375,7 +1382,7 @@ impl Interpreter {
                     let index = self.value(a[0])?;
                     let bytes = self.value(a[1])? as usize;
                     if bytes > self.sp - self.frame_top {
-                        return Err(Error::new(ins.offset, "KCS 宿主参数下溢"));
+                        return Err(Error::new(offset, "KCS 宿主参数下溢"));
                     }
                     let old_sp = self.sp;
                     self.sp -= bytes;
@@ -1397,7 +1404,7 @@ impl Interpreter {
                     }
                     if result == NativeReturn::Retry {
                         self.sp = old_sp;
-                        self.pc = ins.offset;
+                        self.pc = offset;
                     }
                     if !matches!(result, NativeReturn::Value(_) | NativeReturn::Continue) {
                         return Ok(Step::Event(Event {
@@ -1408,19 +1415,19 @@ impl Interpreter {
                 }
                 0x2c => {
                     if self.frame_floors.len() < 2 {
-                        return Err(Error::new(ins.offset, "KCS return 没有调用帧"));
+                        return Err(Error::new(offset, "KCS return 没有调用帧"));
                     }
                     let result_len = self.value(a[0])? as usize;
                     let parameter_len = self.value(a[1])? as usize;
                     if result_len > self.sp - self.frame_top {
-                        return Err(Error::new(ins.offset, "KCS 返回值下溢"));
+                        return Err(Error::new(offset, "KCS 返回值下溢"));
                     }
                     let result = self.memory[self.sp - result_len..self.sp].to_vec();
                     let saved = self
                         .frame_base
                         .checked_add(parameter_len)
                         .filter(|&n| n + 12 == *self.frame_floors.last().unwrap())
-                        .ok_or_else(|| Error::new(ins.offset, "KCS 返回帧无效"))?;
+                        .ok_or_else(|| Error::new(offset, "KCS 返回帧无效"))?;
                     let pc = read::u32_at(&self.memory, saved)?;
                     let base = read::u32_at(&self.memory, saved + 4)? as usize;
                     let top = read::u32_at(&self.memory, saved + 8)? as usize;
@@ -1430,7 +1437,7 @@ impl Interpreter {
                         || top > self.memory.len()
                         || destination + result_len > self.memory.len()
                     {
-                        return Err(Error::new(ins.offset, "KCS 保存帧越界"));
+                        return Err(Error::new(offset, "KCS 保存帧越界"));
                     }
                     self.frame_base = base;
                     self.frame_top = top;
@@ -1459,22 +1466,22 @@ impl Interpreter {
                     let target = self.raw(a[0])?;
                     let bytes = self.value(a[1])? as usize;
                     if bytes > self.sp - self.frame_top {
-                        return Err(Error::new(ins.offset, "KCS 块复制源下溢"));
+                        return Err(Error::new(offset, "KCS 块复制源下溢"));
                     }
                     let source = self.memory[self.sp - bytes..self.sp].to_vec();
                     self.write(target, &source)?;
                 }
                 0x31 | 0x32 => {
                     let bytes = self.value(a[0])? as usize;
-                    let top = if ins.opcode == 0x31 {
+                    let top = if opcode == 0x31 {
                         self.frame_top.checked_add(bytes)
                     } else {
                         self.frame_top.checked_sub(bytes)
                     }
                     .filter(|&n| n >= self.stack_start && n <= self.memory.len())
-                    .ok_or_else(|| Error::new(ins.offset, "KCS 局部帧越界"))?;
+                    .ok_or_else(|| Error::new(offset, "KCS 局部帧越界"))?;
                     if top < *self.frame_floors.last().unwrap() {
-                        return Err(Error::new(ins.offset, "释放超过当前帧"));
+                        return Err(Error::new(offset, "释放超过当前帧"));
                     }
                     self.frame_top = top;
                     self.sp = top;
@@ -1497,7 +1504,7 @@ impl Interpreter {
                 }
                 0x36..=0x39 => {
                     let n = self.value(a[0])?;
-                    self.push(numeric::convert(ins.opcode, n))?;
+                    self.push(numeric::convert(opcode, n))?;
                 }
                 0x3a => {
                     let n = self.pop()?;
@@ -1528,7 +1535,7 @@ impl Interpreter {
                     let address = self.value(a[0])?;
                     self.read(address, 0)?;
                     if self.debug.scopes.len() >= read::MAX_ITEMS {
-                        return Err(Error::new(ins.offset, "KCS 调试作用域超过上限"));
+                        return Err(Error::new(offset, "KCS 调试作用域超过上限"));
                     }
                     self.debug.scopes.push(address);
                 }
@@ -1536,7 +1543,7 @@ impl Interpreter {
                     let first = self.value(a[0])?;
                     let count = self.value(a[1])?;
                     if count as usize > read::MAX_ITEMS - self.debug.variables.len() {
-                        return Err(Error::new(ins.offset, "KCS 调试变量超过上限"));
+                        return Err(Error::new(offset, "KCS 调试变量超过上限"));
                     }
                     self.debug
                         .variables
@@ -1549,13 +1556,13 @@ impl Interpreter {
                         .variables
                         .len()
                         .checked_sub(count)
-                        .ok_or_else(|| Error::new(ins.offset, "KCS 调试变量下溢"))?;
+                        .ok_or_else(|| Error::new(offset, "KCS 调试变量下溢"))?;
                     self.debug.variables.truncate(len);
                 }
                 _ => {
                     return Err(Error::new(
-                        ins.offset,
-                        format!("KCS 指令 {:02x} 的执行契约尚未实现", ins.opcode),
+                        offset,
+                        format!("KCS 指令 {:02x} 的执行契约尚未实现", opcode),
                     ));
                 }
             }
