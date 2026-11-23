@@ -147,6 +147,7 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
         fail: AtomicBool,
         fail_at: f64,
         sample_rate: u32,
+        bad_sample: Option<f32>,
     }
     impl MovieDecoderFactory for Factory {
         fn open(&self, _: SharedSource) -> Result<Box<dyn MovieDecoder>> {
@@ -156,6 +157,7 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
                     .swap(false, Ordering::Relaxed)
                     .then_some(self.fail_at),
                 sample_rate: self.sample_rate,
+                bad_sample: self.bad_sample,
                 time: 0.,
             }))
         }
@@ -163,6 +165,7 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
     struct Clip {
         fail_at: Option<f64>,
         sample_rate: u32,
+        bad_sample: Option<f32>,
         time: f64,
     }
     impl MovieDecoder for Clip {
@@ -182,7 +185,9 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
             Ok(())
         }
         fn advance(&mut self, seconds: f64) -> Result<MovieDecoded> {
-            if self.fail_at.is_some_and(|at| self.time + 1e-9 >= at) {
+            let failing = self.fail_at.is_some_and(|at| self.time + 1e-9 >= at);
+            let bad_sample = self.bad_sample.filter(|_| failing);
+            if failing && bad_sample.is_none() {
                 return Err(Error::new(7, "synthetic decode failure"));
             }
             let timestamp = self.time;
@@ -195,7 +200,7 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
                 }),
                 audio: (self.sample_rate != 0).then(|| MovieAudio {
                     time: timestamp,
-                    samples: vec![0.25; 2 * sample_frames],
+                    samples: vec![bad_sample.unwrap_or(0.25); 2 * sample_frames],
                 }),
                 ended: self.fail_at.is_none(),
             })
@@ -210,6 +215,7 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
                     fail: AtomicBool::new(true),
                     fail_at: 0.,
                     sample_rate: 0,
+                    bad_sample: None,
                 }),
                 mode,
             )?;
@@ -255,24 +261,38 @@ fn failed_movie_decode_can_be_stopped_and_retried() -> Result<()> {
             .unwrap()
             .mix_stereo(1200, pcm)
     };
-    for sample_rate in [0, 1200] {
+    for (sample_rate, bad_sample) in [
+        (0, None),
+        (1200, None),
+        (1200, Some(f32::NAN)),
+        (1200, Some(f32::INFINITY)),
+    ] {
+        let expected = if bad_sample.is_none() {
+            Error::new(7, "synthetic decode failure")
+        } else {
+            Error::new(0, "Invalid movie decoder PCM sample")
+        };
         let mut runtime = setup(code.clone(), 4096, b"clip_%u[G128].mpg\0");
         runtime.set_media_decode_mode(DecodeMode::Inline);
         runtime.set_movie_decoder_factory(Factory {
             fail: AtomicBool::new(true),
             fail_at: 0.15,
             sample_rate,
+            bad_sample,
         });
         runtime.advance(frame(0))?;
         assert!(runtime.has_exclusive_movie());
         if sample_rate != 0 {
             // With an audio clock the mixer encounters the error before the next update.
-            let error = mix(&mut runtime, &mut [0.; 400]).unwrap_err();
-            assert_eq!(error.offset, 7);
+            let mut pcm = [0.; 400];
+            let error = mix(&mut runtime, &mut pcm).unwrap_err();
+            assert_eq!(error.offset, expected.offset);
+            assert_eq!(error.message, expected.message);
+            assert!(pcm.iter().all(|sample| sample.is_finite()));
         }
         let error = runtime.advance(frame(1)).unwrap_err();
-        assert_eq!(error.offset, 7);
-        assert_eq!(error.message, "synthetic decode failure");
+        assert_eq!(error.offset, expected.offset);
+        assert_eq!(error.message, expected.message);
         assert!(runtime.has_exclusive_movie());
         runtime.advance(frame(1))?;
         assert_eq!(word(&runtime, 4), 0);

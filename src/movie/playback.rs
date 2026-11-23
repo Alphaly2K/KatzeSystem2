@@ -364,6 +364,13 @@ impl Decode {
         if !time.is_finite() || time < 0. || (!decoded.ended && time <= previous) {
             return Err(Error::new(0, "Movie decoder did not advance"));
         }
+        if decoded
+            .audio
+            .as_ref()
+            .is_some_and(|audio| audio.samples.iter().any(|sample| !sample.is_finite()))
+        {
+            return Err(Error::new(0, "Invalid movie decoder PCM sample"));
+        }
         let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
         if !state.playing {
             return Ok(false);

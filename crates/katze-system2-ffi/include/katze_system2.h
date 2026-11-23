@@ -208,7 +208,7 @@ typedef struct KatzeMovieOutput {
     double video_time; /* Presentation time in seconds from stream start. */
     double audio_time;
     KatzeBytes video_bgra; /* Optional, tightly packed, top-down BGRA8. */
-    const float *pcm; /* Optional interleaved stereo at the declared sample rate. */
+    const float *pcm; /* Optional finite interleaved stereo at the declared sample rate. */
     size_t pcm_samples; /* Total number of floats, up to 16,777,216. */
     uint32_t ended;
 } KatzeMovieOutput;
