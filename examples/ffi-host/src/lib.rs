@@ -6,6 +6,7 @@ mod support;
 mod audio;
 mod input;
 mod storage;
+mod window;
 use input::Device;
 use storage::Storage;
 
@@ -18,6 +19,7 @@ use katze_system2::{
     },
 };
 use std::{
+    collections::VecDeque,
     ffi::{CStr, c_char, c_void},
     ptr, slice,
     sync::Arc,
@@ -49,6 +51,8 @@ struct Host {
     font_views: Vec<Bytes>,
     picture: Option<graphics::Surface>,
     open_sources: usize,
+    window_callbacks: katze_system2_ffi::host_types::WindowHostCallbacks,
+    window_actions: VecDeque<u32>,
     input: Device,
 }
 
@@ -363,9 +367,12 @@ fn mount(
         font_views,
         picture: None,
         open_sources: 0,
+        window_callbacks: window::callbacks(),
+        window_actions: VecDeque::new(),
         input: Device::default(),
     });
     host.callbacks.context = (&mut *host as *mut Host) as u64;
+    host.window_callbacks.context = host.callbacks.context;
     host.folder_paths.struct_size = size_of::<FolderPathsInput>() as u32;
     host.folder_paths.save = Utf16 {
         data: host.directory.as_ptr(),
@@ -375,6 +382,7 @@ fn mount(
         struct_size: size_of::<CreateInfo>() as u32,
         flags: 1,
         host: &host.callbacks,
+        window: &host.window_callbacks,
         startup_xml: Bytes::of(host.game.startup.as_bytes()),
         entry: Bytes::of(host.game.start.as_bytes()),
         game_defaults_xml: Bytes::of(&host.defaults),

@@ -22,6 +22,10 @@ void katze_game_pointer(const KatzeCreateInfo *, int32_t x, int32_t y, uint32_t 
 void katze_game_button(const KatzeCreateInfo *, uint32_t source, uint32_t code, uint32_t down);
 void katze_game_focus(const KatzeCreateInfo *, uint32_t focused);
 
+/* Drain after step. Returns 1 for toggle fullscreen, 2 for minimize, or zero.
+ * Report the outcome of a fullscreen operation via set_window_state. */
+uint32_t katze_game_take_window_action(const KatzeCreateInfo *);
+
 /* Call once after destroy or after a failed create. Returns the number of
  * remaining open sources, normally zero. */
 size_t katze_game_unmount(const KatzeCreateInfo *);

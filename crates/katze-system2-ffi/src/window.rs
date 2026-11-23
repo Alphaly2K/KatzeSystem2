@@ -77,16 +77,16 @@ type MenuItem = unsafe extern "C" fn(u64, u32, u32, u32);
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct WindowHostCallbacks {
-    struct_size: u32,
-    reserved: u32,
-    context: u64,
-    toggle_fullscreen: Option<ToggleFullscreen>,
-    minimize: Option<WindowOperation>,
-    confirm_close: Option<ConfirmClose>,
-    raise: Option<WindowOperation>,
-    open_system_properties: Option<OpenSystemProperties>,
-    rebuild_menu: Option<RebuildMenu>,
-    menu_item: Option<MenuItem>,
+    pub struct_size: u32,
+    pub reserved: u32,
+    pub context: u64,
+    pub toggle_fullscreen: Option<ToggleFullscreen>,
+    pub minimize: Option<WindowOperation>,
+    pub confirm_close: Option<ConfirmClose>,
+    pub raise: Option<WindowOperation>,
+    pub open_system_properties: Option<OpenSystemProperties>,
+    pub rebuild_menu: Option<RebuildMenu>,
+    pub menu_item: Option<MenuItem>,
 }
 
 #[derive(Clone, Copy)]
