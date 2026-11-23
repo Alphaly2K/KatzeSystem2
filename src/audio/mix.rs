@@ -38,6 +38,9 @@ impl SoundState {
             return Err(Error::new(0, "声音采样已交给独立混音器"));
         }
         validate_stereo_output(sample_rate, output.len())?;
+        if output.is_empty() {
+            return Ok(());
+        }
         output.fill(0.0);
         for sound in &mut self.channels {
             let Some(pcm) = &sound.source else { continue };
@@ -48,8 +51,7 @@ impl SoundState {
             let gain = sound.pcm_volume.clamp(0, 100) as f32 / 100.0;
             let pan = sound.pcm_pan.clamp(-100, 100) as f32 / 100.0;
             let gains = [gain * (1.0 - pan.max(0.0)), gain * (1.0 + pan.min(0.0))];
-            if pcm.sample_rate() == sample_rate {
-                sound.resampler = Resampler::default();
+            if pcm.sample_rate() == sample_rate && !sound.resampler.primed {
                 let mut source = [0; 1024];
                 for chunk in output.chunks_mut(1024) {
                     let source = &mut source[..chunk.len() / 2 * channels];
@@ -67,10 +69,13 @@ impl SoundState {
             } else {
                 let state = &mut sound.resampler;
                 if state.rate != sample_rate {
-                    *state = Resampler {
-                        rate: sample_rate,
-                        ..Resampler::default()
-                    };
+                    // Phase is measured in units of the previous output rate.
+                    if state.rate != 0 {
+                        let previous_rate = u128::from(state.rate);
+                        let phase = u128::from(state.phase) * u128::from(sample_rate);
+                        state.phase = ((phase + previous_rate / 2) / previous_rate) as u64;
+                    }
+                    state.rate = sample_rate;
                 }
                 let mut source = [0; 2];
                 'frames: for frame in output.chunks_exact_mut(2) {
@@ -145,6 +150,30 @@ mod tests {
         assert_eq!(output, [1.0; 6]);
         assert!(sound.mix_stereo(0, &mut output).is_err());
         assert!(sound.mix_stereo(8000, &mut [0.0; 3]).is_err());
+    }
+
+    #[test]
+    fn changing_output_rate_preserves_buffered_pcm_and_fractional_position() {
+        let samples = vec![4096, 8192, 12288, 16384, 20480, 24576];
+        let mut reference = state(4, 1, samples.clone());
+        let mut expected = [0.; 56];
+        reference.mix_stereo(16, &mut expected).unwrap();
+
+        let mut sound = state(4, 1, samples);
+        let mut mixer = sound.connect_output().unwrap();
+        let mut pcm = [0.; 6];
+        mixer.render_blocking(8, &mut pcm).unwrap();
+        for (frame, reference_index) in pcm.chunks_exact(2).zip([0, 2, 4]) {
+            assert_eq!(frame, &expected[reference_index * 2..][..2]);
+        }
+        mixer.render_blocking(4, &mut pcm).unwrap();
+        for (frame, reference_index) in pcm.chunks_exact(2).zip([6, 10, 14]) {
+            assert_eq!(frame, &expected[reference_index * 2..][..2]);
+        }
+        sound.disconnect_output(&mut mixer).unwrap();
+        let mut tail = [0.; 20];
+        sound.mix_stereo(16, &mut tail).unwrap();
+        assert_eq!(&tail, &expected[36..]);
     }
 
     #[test]
