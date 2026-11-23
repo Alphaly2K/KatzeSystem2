@@ -16,10 +16,12 @@ mod worker;
 #[doc(hidden)]
 pub mod host_types {
     pub use super::graphics::{Frame, Texture, Triangle, Vertex};
+    pub use super::movie::{Metadata as MovieMetadata, MovieHostCallbacks, Output as MovieOutput};
     pub use super::services::{
         InputOperation, InputState, KeyBinding, Name, OpenRequest, OpenedSource, StoreMetadata,
         StoreOperation, StoreRequest,
     };
+    pub use super::source::SourceReader;
     pub use super::system::{DateTime, SystemHostCallbacks};
     pub use super::window::WindowHostCallbacks;
     pub use super::{Bytes, CreateInfo, FolderPathsInput, HostCallbacks, Utf16};

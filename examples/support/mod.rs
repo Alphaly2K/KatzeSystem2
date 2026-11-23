@@ -37,7 +37,7 @@ pub use font_sources::load_fonts;
 #[allow(dead_code)]
 pub mod image_import;
 mod model_host;
-mod movie_decoder;
+pub(crate) mod movie_decoder;
 mod particle_host;
 mod storage;
 use storage::Files;

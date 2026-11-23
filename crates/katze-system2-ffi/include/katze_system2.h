@@ -216,7 +216,8 @@ typedef struct KatzeMovieOutput {
 /* Copy the input descriptor during open if needed in later callbacks. Its
  * source and read_at are valid until the matching close returns, and can be
  * used only during movie callbacks. read_at allows short reads. A successful
- * open transfers one decoder token, released by exactly one close. A zero
+ * open transfers one decoder token, released by exactly one close. Return
+ * KATZE_ABSENT to allow the built-in MPEG decoder to try, when available. A zero
  * token is valid. Leave video or PCM length zero when no new data is ready.
  * Output buffers must remain valid until the next callback for that decoder. */
 typedef struct KatzeMovieHost {

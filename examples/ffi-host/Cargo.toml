@@ -17,6 +17,7 @@ encoding_rs = "0.8.35"
 chrono = { version = "=0.4.42", default-features = false, features = ["clock"] }
 fontdb = { version = "=0.23.0", default-features = false, features = ["fs", "fontconfig"] }
 roxmltree = "0.20.0"
+tempfile = { version = "=3.27.0", default-features = false }
 sdl2 = { version = "=0.38.0", default-features = false, features = ["bundled", "static-link"], optional = true }
 
 [features]

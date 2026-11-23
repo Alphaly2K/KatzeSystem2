@@ -20,6 +20,13 @@
 |adler2|2.0.1|MIT|[许可](licenses/adler2-2.0.1/LICENSE-MIT)|
 |simd-adler32|0.3.10|MIT|[许可](licenses/simd-adler32-0.3.10/LICENSE.md)|
 |roxmltree|0.20.0|MIT|[许可](licenses/roxmltree-0.20.0/LICENSE-MIT)|
+|tempfile|3.27.0|MIT|[声明](licenses/tempfile-3.27.0)|
+|rustix|1.1.6|MIT|[声明](licenses/rustix-1.1.6)|
+|linux-raw-sys|0.12.1|MIT|[声明](licenses/linux-raw-sys-0.12.1)|
+|errno|0.3.14|MIT|[声明](licenses/errno-0.3.14)|
+|once_cell|1.21.4|MIT|[声明](licenses/once_cell-1.21.4)|
+|fastrand|2.5.0|MIT|[声明](licenses/fastrand-2.5.0)|
+|windows-sys|0.61.2|MIT|[声明](licenses/windows-sys-0.61.2)|
 |fontdue|0.9.3|MIT|[许可](licenses/fontdue-0.9.3/LICENSE-MIT)|
 |fontdb（示例）|0.23.0|MIT|[许可](licenses/fontdb-0.23.0/LICENSE)|
 |fontconfig-parser|0.5.8|MIT|[许可](licenses/fontconfig-parser-0.5.8/LICENSE)|

@@ -4,9 +4,9 @@ use std::ffi::c_void;
 
 #[repr(C)]
 pub struct SourceReader {
-    len: u64,
-    source: *const c_void,
-    read_at: unsafe extern "C" fn(*const c_void, u64, *mut u8, usize, *mut usize) -> Status,
+    pub len: u64,
+    pub source: *const c_void,
+    pub read_at: unsafe extern "C" fn(*const c_void, u64, *mut u8, usize, *mut usize) -> Status,
 }
 
 impl SourceReader {

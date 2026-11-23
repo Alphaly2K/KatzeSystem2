@@ -5,6 +5,7 @@ mod support;
 #[cfg(feature = "device-audio")]
 mod audio;
 mod input;
+mod movie;
 mod storage;
 mod window;
 use input::Device;
@@ -403,6 +404,7 @@ fn mount(
         host: &host.callbacks,
         window: &host.window_callbacks,
         system: &host.system_callbacks,
+        movie: movie::callbacks(),
         startup_xml: Bytes::of(host.game.startup.as_bytes()),
         entry: Bytes::of(host.game.start.as_bytes()),
         game_defaults_xml: Bytes::of(&host.defaults),

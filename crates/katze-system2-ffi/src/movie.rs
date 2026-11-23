@@ -13,22 +13,22 @@ use katze_system2::{
 #[repr(C)]
 #[derive(Default)]
 pub struct Metadata {
-    width: u32,
-    height: u32,
-    sample_rate: u32,
-    frame_rate: f64,
-    duration: f64,
+    pub width: u32,
+    pub height: u32,
+    pub sample_rate: u32,
+    pub frame_rate: f64,
+    pub duration: f64,
 }
 
 #[repr(C)]
 pub struct Output {
-    decoded_until: f64,
-    video_time: f64,
-    audio_time: f64,
-    video_bgra: Bytes,
-    pcm: *const f32,
-    pcm_samples: usize,
-    ended: u32,
+    pub decoded_until: f64,
+    pub video_time: f64,
+    pub audio_time: f64,
+    pub video_bgra: Bytes,
+    pub pcm: *const f32,
+    pub pcm_samples: usize,
+    pub ended: u32,
 }
 
 impl Default for Output {
@@ -53,13 +53,13 @@ pub type Close = unsafe extern "C" fn(u64, u64);
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct MovieHostCallbacks {
-    struct_size: u32,
-    reserved: u32,
-    context: u64,
-    open: Option<Open>,
-    advance: Option<Advance>,
-    rewind: Option<Rewind>,
-    close: Option<Close>,
+    pub struct_size: u32,
+    pub reserved: u32,
+    pub context: u64,
+    pub open: Option<Open>,
+    pub advance: Option<Advance>,
+    pub rewind: Option<Rewind>,
+    pub close: Option<Close>,
 }
 
 #[derive(Clone, Copy)]
@@ -109,10 +109,12 @@ impl MovieDecoderFactory for Factory {
         let input = SourceReader::new(&source)?;
         let mut data = Metadata::default();
         let mut token = 0;
-        check_status(
-            unsafe { (self.open)(self.context, &input, &mut token, &mut data) },
-            "open",
-        )?;
+        let status = unsafe { (self.open)(self.context, &input, &mut token, &mut data) };
+        #[cfg(feature = "builtin-mpeg")]
+        if status == super::ABSENT {
+            return katze_system2::movie::MpegDecoderFactory.open(*source);
+        }
+        check_status(status, "open")?;
         Ok(Box::new(Decoder {
             factory: *self,
             token,

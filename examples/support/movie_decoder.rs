@@ -9,6 +9,7 @@ use katze_system2::{
     },
 };
 use std::{
+    fs::File,
     io::{self, Read},
     process::{Child, ChildStdout, Command, Stdio},
     thread::{self, JoinHandle},
@@ -39,13 +40,26 @@ impl MovieDecoderFactory for Auto {
     }
 }
 
-pub(super) struct Ffmpeg;
+pub(crate) struct Ffmpeg;
 
 impl MovieDecoderFactory for Ffmpeg {
     fn open(&self, source: SharedSource) -> Result<Box<dyn MovieDecoder>> {
-        let (metadata, rate) = probe(source.clone())?;
+        Self::open_input(Input::Pipe(source))
+    }
+}
+
+impl Ffmpeg {
+    #[allow(dead_code)]
+    pub(crate) fn open_file(
+        reopen: impl Fn() -> io::Result<File> + Send + Sync + 'static,
+    ) -> Result<Box<dyn MovieDecoder>> {
+        Self::open_input(Input::File(Box::new(reopen)))
+    }
+
+    fn open_input(input: Input) -> Result<Box<dyn MovieDecoder>> {
+        let (metadata, rate) = probe(&input)?;
         Ok(Box::new(Decoder {
-            source,
+            input,
             metadata,
             rate,
             time: 0.,
@@ -66,6 +80,11 @@ fn diagnostic(operation: &str, error: impl std::fmt::Display) -> Error {
     Error::new(0, format!("{operation}: {error}"))
 }
 
+enum Input {
+    Pipe(SharedSource),
+    File(Box<dyn Fn() -> io::Result<File> + Send + Sync>),
+}
+
 struct Pipe {
     child: Child,
     output: ChildStdout,
@@ -74,13 +93,17 @@ struct Pipe {
 }
 
 impl Pipe {
-    fn start(tool: &'static str, command: &mut Command, source: SharedSource) -> Result<Self> {
+    fn start(tool: &'static str, command: &mut Command, input: &Input) -> Result<Self> {
+        let stdin = match input {
+            Input::Pipe(_) => Stdio::piped(),
+            Input::File(reopen) => Stdio::from(reopen().map_err(|e| diagnostic("movie input", e))?),
+        };
         let mut child = command
-            .stdin(Stdio::piped())
+            .stdin(stdin)
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|e| diagnostic(tool, e))?;
-        let mut stdin = child.stdin.take().unwrap();
+        let stdin = child.stdin.take();
         let output = child.stdout.take().unwrap();
         let mut pipe = Self {
             child,
@@ -88,17 +111,20 @@ impl Pipe {
             input: None,
             tool,
         };
-        pipe.input = Some(
-            thread::Builder::new()
-                .spawn(
-                    move || match io::copy(&mut SourceReader::from_shared(source), &mut stdin) {
-                        Ok(_) => Ok(()),
-                        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
-                        Err(e) => Err(e),
-                    },
-                )
-                .map_err(|e| diagnostic("movie input thread", e))?,
-        );
+        if let (Input::Pipe(source), Some(mut stdin)) = (input, stdin) {
+            let source = source.clone();
+            pipe.input = Some(
+                thread::Builder::new()
+                    .spawn(move || {
+                        match io::copy(&mut SourceReader::from_shared(source), &mut stdin) {
+                            Ok(_) => Ok(()),
+                            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+                            Err(e) => Err(e),
+                        }
+                    })
+                    .map_err(|e| diagnostic("movie input thread", e))?,
+            );
+        }
         Ok(pipe)
     }
 
@@ -133,19 +159,15 @@ impl Pipe {
 
 impl Drop for Pipe {
     fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
         if let Some(input) = self.input.take() {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
             let _ = input.join();
-        } else {
-            // Also reap a child if starting its input thread failed.
-            let _ = self.child.kill();
-            let _ = self.child.wait();
         }
     }
 }
 
-fn probe(source: SharedSource) -> Result<(MovieMetadata, [u32; 2])> {
+fn probe(input: &Input) -> Result<(MovieMetadata, [u32; 2])> {
     let mut pipe = Pipe::start(
         "ffprobe",
         Command::new("ffprobe").args([
@@ -153,7 +175,7 @@ fn probe(source: SharedSource) -> Result<(MovieMetadata, [u32; 2])> {
             "-show_entries", "stream=codec_type,width,height,avg_frame_rate,r_frame_rate,sample_rate,duration:format=duration",
             "-of", "xml",
         ]),
-        source,
+        input,
     )?;
     let mut xml = String::new();
     const MAX_METADATA: u64 = 1024 * 1024;
@@ -250,7 +272,6 @@ impl Track {
 }
 
 struct Decoder {
-    source: SharedSource,
     metadata: MovieMetadata,
     rate: [u32; 2],
     time: f64,
@@ -259,6 +280,7 @@ struct Decoder {
     frames: u64,
     samples: u64,
     audio_bytes: Vec<u8>,
+    input: Input,
 }
 
 impl Decoder {
@@ -278,7 +300,7 @@ impl Decoder {
                 ])
                 .args(args)
                 .arg("pipe:1"),
-            self.source.clone(),
+            &self.input,
         )
         .map(Track::Decoding)
     }
