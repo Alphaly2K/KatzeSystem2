@@ -16,6 +16,7 @@ mod worker;
 #[doc(hidden)]
 pub mod host_types {
     pub use super::graphics::{Frame, Texture, Triangle, Vertex};
+    pub use super::model::ModelHostCallbacks;
     pub use super::movie::{Metadata as MovieMetadata, MovieHostCallbacks, Output as MovieOutput};
     pub use super::services::{
         InputOperation, InputState, KeyBinding, Name, OpenRequest, OpenedSource, StoreMetadata,

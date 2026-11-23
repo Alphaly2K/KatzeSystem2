@@ -131,6 +131,8 @@ FES 的 `m2body` 指令通过 `ModelPlayer::set_body_options` 交给当前播放
 
 C 示例宿主在创建会话前可通过 `katze_game_set_movie_host` 接收媒体回调。Art3m1s 使用该接口接入包内 FFmpeg 媒体宿主以播放 WebM 和 Matroska。单独调试示例宿主时，可设置 `KATZE_FFMPEG_MOVIES=1` 使用 `PATH` 中的 `ffprobe` 和 `ffmpeg`。其他电影由构建中启用的 MPEG 解码器处理。
 
+C 示例宿主也可在创建会话前通过 `katze_game_set_model_host` 接收模型回调表。宿主保持表可读到 `create` 返回，回调及其上下文须存活到 `destroy` 返回。
+
 宿主在更新后可用 `take_script_messages` 取走调试文字。即使更新返回错误，已生成的消息仍可取出。`set_native_trace` 注册当前运行实例的可选回调，运行时分派 native 时发送开始和结束事件，带任务号、原始调用编号、VM 字节偏移及失败标记。调用可嵌套，计时和输出由宿主决定。两个示例使用 `KATZE_TRACE_SCRIPT` 显示脚本消息，使用 `KATZE_TRACE_TIMING` 记录慢调用。
 
 宿主可通过 `script_positions` 只读枚举已登记脚本的当前位置，包括失败后仍登记的脚本。KCS 报告字节偏移；FES 报告块、块内指令索引和是否有待续处理的指令。失败位置以 `advance` 返回的错误为准。

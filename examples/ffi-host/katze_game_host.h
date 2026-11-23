@@ -14,9 +14,10 @@ extern "C" {
 const KatzeCreateInfo *katze_game_mount(const char *directory, const char *encoding,
                                         const char *save_directory);
 
-/* Attach a decoder before creating the session. Keep the table readable
+/* Attach host services before creating the session. Keep the table readable
  * through create and its callbacks and context alive through destroy. */
 KatzeStatus katze_game_set_movie_host(const KatzeCreateInfo *, const KatzeMovieHost *);
+KatzeStatus katze_game_set_model_host(const KatzeCreateInfo *, const KatzeModelHost *);
 
 /* Call between session operations. pixels copies the last presented BGRA frame.
  * Button source 0 denotes keyboard virtual keys. Source 1 denotes mouse codes

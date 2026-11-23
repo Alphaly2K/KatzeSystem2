@@ -32,8 +32,8 @@ const INVALID: i32 = -1;
 const ERROR: i32 = -5;
 
 use katze_system2_ffi::host_types::{
-    Bytes, CreateInfo, DateTime, FolderPathsInput, Frame, HostCallbacks, MovieHostCallbacks,
-    OpenRequest, OpenedSource, SystemHostCallbacks, Utf16,
+    Bytes, CreateInfo, DateTime, FolderPathsInput, Frame, HostCallbacks, ModelHostCallbacks,
+    MovieHostCallbacks, OpenRequest, OpenedSource, SystemHostCallbacks, Utf16,
 };
 
 #[repr(C)]
@@ -468,6 +468,22 @@ pub unsafe extern "C" fn katze_game_set_movie_host(
     }
     let info = info.cast::<CreateInfo>().cast_mut();
     unsafe { ptr::addr_of_mut!((*info).movie).write(movie) };
+    OK
+}
+
+/// # Safety
+/// Call once on a live mount before creating its session. The table is borrowed
+/// until create returns. Its callbacks and context must outlive the session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn katze_game_set_model_host(
+    info: *const c_void,
+    model: *const ModelHostCallbacks,
+) -> i32 {
+    if info.is_null() || model.is_null() {
+        return INVALID;
+    }
+    let info = info.cast::<CreateInfo>().cast_mut();
+    unsafe { ptr::addr_of_mut!((*info).model).write(model) };
     OK
 }
 
