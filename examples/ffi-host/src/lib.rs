@@ -8,6 +8,7 @@ mod input;
 #[cfg(target_os = "macos")]
 mod metal;
 mod movie;
+mod step;
 mod storage;
 mod window;
 use input::Device;

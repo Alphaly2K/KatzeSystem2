@@ -33,6 +33,8 @@ KatzeStatus katze_game_present_surface(const KatzeCreateInfo *, KatzeSession);
  * The completion reports the status after GPU work finishes. */
 KatzeStatus katze_game_present_surface_async(const KatzeCreateInfo *, KatzeSession,
                                             void (*finished)(KatzeStatus));
+#endif
+
 /* Submit one step with increment 1. On success, finished is called once on the
  * session thread. Keep it callable through destroy. It must return without
  * waiting for the caller or reentering the session API. Access the mount only
@@ -45,7 +47,7 @@ KatzeStatus katze_game_step_async(KatzeSession, uint32_t tick, uint32_t millisec
 KatzeStatus katze_game_step_async_report(KatzeSession, uint32_t tick, uint32_t milliseconds,
                                         uint8_t *diagnostic, size_t capacity,
                                         void (*finished)(KatzeStatus, uint32_t flags, size_t written));
-#endif
+
 void katze_game_pointer(const KatzeCreateInfo *, int32_t x, int32_t y, uint32_t active);
 void katze_game_button(const KatzeCreateInfo *, uint32_t source, uint32_t code, uint32_t down);
 void katze_game_focus(const KatzeCreateInfo *, uint32_t focused);
