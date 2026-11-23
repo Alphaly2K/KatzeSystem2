@@ -129,7 +129,7 @@ FES 的 `m2body` 指令通过 `ModelPlayer::set_body_options` 交给当前播放
 
 离屏和桌面示例识别到 WebM 或 Matroska 时，使用 `PATH` 中的 `ffprobe` 和 `ffmpeg` 探测并解码，支持 VP8／Vorbis WebM。其他电影默认使用可选的内置 MPEG 解码。设置 `KATZE_FFMPEG_MOVIES=1` 可统一使用 FFmpeg。该方式要求媒体能够从不可寻址的输入管道解码。视频按报告的帧率输出，音轨输出同一时间基准下的立体声 PCM。 时长查询优先使用视频流时长，缺失时使用容器时长。播放继续到视频和音轨均结束。电影资源通过宿主提供的流读取，示例无需把电影解包到磁盘。运行库不需要外部媒体程序。
 
-供 Art3m1s 调用的 C 示例宿主也可设置 `KATZE_FFMPEG_MOVIES=1`，用 `PATH` 中的 `ffprobe` 和 `ffmpeg` 播放 WebM 或 Matroska。其他电影仍由构建中启用的 MPEG 解码器处理。
+C 示例宿主在创建会话前可通过 `katze_game_set_movie_host` 接收媒体回调。Art3m1s 使用该接口接入包内 FFmpeg 媒体宿主以播放 WebM 和 Matroska。单独调试示例宿主时，可设置 `KATZE_FFMPEG_MOVIES=1` 使用 `PATH` 中的 `ffprobe` 和 `ffmpeg`。其他电影由构建中启用的 MPEG 解码器处理。
 
 宿主在更新后可用 `take_script_messages` 取走调试文字。即使更新返回错误，已生成的消息仍可取出。`set_native_trace` 注册当前运行实例的可选回调，运行时分派 native 时发送开始和结束事件，带任务号、原始调用编号、VM 字节偏移及失败标记。调用可嵌套，计时和输出由宿主决定。两个示例使用 `KATZE_TRACE_SCRIPT` 显示脚本消息，使用 `KATZE_TRACE_TIMING` 记录慢调用。
 
