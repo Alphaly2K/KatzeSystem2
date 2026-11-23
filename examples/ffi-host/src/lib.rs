@@ -99,6 +99,15 @@ unsafe extern "C" fn open(
         4 => ResourceMode::ArchiveFirst,
         _ => return INVALID,
     };
+    if mode == ResourceMode::File {
+        if let Some(source) = host
+            .storage
+            .as_ref()
+            .and_then(|storage| storage.open_script_file(request.name.encoding, name))
+        {
+            return publish_source(host, out, Some(source));
+        }
+    }
     let source = match request.name.encoding {
         1 => host.game.router.open(name, mode),
         2 if name.len() % 2 == 0 => {
@@ -336,7 +345,7 @@ fn mount(
             .unwrap_or_default()
     };
     let storage = (!save_directory.is_empty())
-        .then(|| Storage::new(save_directory, &sound_name))
+        .then(|| Storage::new(save_directory, &sound_name, game.router.script_encoding))
         .transpose()?;
     let directory = storage.as_ref().map_or_else(Vec::new, |storage| {
         storage
