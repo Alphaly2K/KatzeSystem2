@@ -1252,19 +1252,28 @@ impl Interpreter {
         Ok(())
     }
     pub fn run(&mut self, host: &mut impl Host, budget: usize) -> Result<Step<Event>> {
+        let mut next = 0;
         for _ in 0..budget {
             if self.pc == self.program.code_len {
                 return Ok(Step::Halted);
             }
-            let i = *self
-                .boundaries
-                .get(&self.pc)
-                .ok_or_else(|| Error::new(self.pc, "PC 不在指令边界"))?;
+            let instructions = &self.program.instructions;
+            let instruction = match instructions.get(next) {
+                Some(instruction) if instruction.offset == self.pc => instruction,
+                _ => {
+                    next = *self
+                        .boundaries
+                        .get(&self.pc)
+                        .ok_or_else(|| Error::new(self.pc, "PC 不在指令边界"))?;
+                    &instructions[next]
+                }
+            };
+            next += 1;
             let Instruction {
                 offset,
                 opcode,
                 operands,
-            } = &self.program.instructions[i];
+            } = instruction;
             let (offset, opcode) = (*offset, *opcode);
             if opcode == 0x3b {
                 return Ok(Step::Halted);
