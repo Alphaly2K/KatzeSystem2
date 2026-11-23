@@ -25,6 +25,7 @@ struct State {
     ready: bool,
     clock: f64,
     decoded_until: f64,
+    silent_until: f64,
     end: Option<f64>,
     due_video: Option<MovieFrame>,
     video: VecDeque<MovieFrame>,
@@ -428,6 +429,9 @@ impl Decode {
             }
             self.origin += self.end;
             self.end = 0.;
+            // A read beyond EOF in one pass says nothing about PCM in the next.
+            state.decoded_until = self.origin;
+            state.silent_until = state.silent_until.min(self.origin);
             drop(state);
             self.decoder.rewind()?;
         }
@@ -509,7 +513,12 @@ impl AudioOutput {
                         break;
                     }
                 }
-                if decoded_ahead {
+                if !wait && decoded_ahead && state.audio.is_empty() {
+                    // Once lookahead is ready, keep that silent range available
+                    // as the device consumes it. A decoded PCM chunk takes priority.
+                    state.silent_until = state.decoded_until;
+                }
+                if decoded_ahead || (!wait && state.clock + 1e-9 < state.silent_until) {
                     break;
                 }
                 if !wait {

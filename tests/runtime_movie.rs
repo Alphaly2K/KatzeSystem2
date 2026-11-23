@@ -1188,3 +1188,108 @@ fn prefetch_preserves_the_due_frame_when_presenting_before_audio() -> Result<()>
     }
     Ok(())
 }
+
+#[test]
+fn device_mix_advances_through_prefetched_silence() -> Result<()> {
+    use katze_system2::{
+        host::{
+            graphics::Surface,
+            media::DecodeMode,
+            movie::{
+                MovieAudio, MovieDecoded, MovieDecoder, MovieDecoderFactory, MovieFrame,
+                MovieMetadata,
+            },
+            storage::SharedSource,
+        },
+        movie::Player,
+    };
+
+    #[derive(Clone, Copy)]
+    struct Clip(u32);
+    impl MovieDecoderFactory for Clip {
+        fn open(&self, _: SharedSource) -> Result<Box<dyn MovieDecoder>> {
+            Ok(Box::new(*self))
+        }
+    }
+    impl MovieDecoder for Clip {
+        fn metadata(&self) -> MovieMetadata {
+            MovieMetadata {
+                size: [1, 1],
+                frame_rate: 64.,
+                sample_rate: 512,
+                duration: 0.5,
+            }
+        }
+        fn time(&self) -> f64 {
+            f64::from(self.0) / 64.
+        }
+        fn rewind(&mut self) -> Result<()> {
+            self.0 = 0;
+            Ok(())
+        }
+        fn advance(&mut self, _: f64) -> Result<MovieDecoded> {
+            let time = self.time();
+            let audio = (16..24).contains(&self.0).then(|| MovieAudio {
+                time,
+                samples: vec![0.5; 16],
+            });
+            self.0 += 1;
+            Ok(MovieDecoded {
+                video: Some(MovieFrame {
+                    time,
+                    surface: Surface::new([1, 1])?,
+                }),
+                audio,
+                ended: self.0 == 32,
+            })
+        }
+    }
+
+    let mut player = Player::with_decode_mode(
+        Arc::new(Vec::new()),
+        Arc::new(Clip(0)),
+        DecodeMode::SessionBound,
+    )?;
+    assert!(player.play(1)?);
+    let audio = player.audio_output();
+
+    // A device block consumes only what the session has already decoded.
+    let mut block = [0.25; 16];
+    audio.mix_stereo(512, &mut block)?;
+    assert_eq!(player.time(), 1. / 64.);
+    assert_eq!(block, [0.25; 16]);
+    let mut without_refill = [0.25; 128];
+    audio.mix_stereo(512, &mut without_refill)?;
+    assert_eq!(player.time(), 7. / 64.);
+    assert_eq!(without_refill, [0.25; 128]);
+
+    for step in 7..32 {
+        player.advance(1. / 64.)?;
+        let mut block = [0.25; 16];
+        audio.mix_stereo(512, &mut block)?;
+        assert_eq!(player.time(), f64::from(step + 1) / 64.);
+        assert_eq!(
+            block,
+            [if (16..24).contains(&step) { 0.75 } else { 0.25 }; 16]
+        );
+    }
+    assert!(!player.is_playing()?);
+    assert_eq!(player.take_video()?.unwrap().time, 31. / 64.);
+    assert!(player.play(2)?);
+    for step in 0..64 {
+        player.advance(1. / 64.)?;
+        let mut block = [0.; 16];
+        audio.mix_stereo(512, &mut block)?;
+        assert_eq!(player.time(), f64::from(step + 1) / 64.);
+        assert_eq!(
+            block,
+            [if (16..24).contains(&(step % 32)) {
+                0.5
+            } else {
+                0.
+            }; 16]
+        );
+    }
+    assert!(!player.is_playing()?);
+    Ok(())
+}

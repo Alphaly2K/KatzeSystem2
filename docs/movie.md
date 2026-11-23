@@ -14,7 +14,7 @@
 
 `Player::new(source, factory)` 通过指定的工厂探测媒体，`play(count)` 在后台解码；返回前预取少量输出。零和 `u32::MAX` 无限循环，其他值为完整播放次数。正在播放时再次启动返回 false；完成或停止后可以重播。`stop()` 清除待消费输出、唤醒并回收线程，返回停止前的播放状态。解码器返回非有限 PCM 时，播放器报告解码错误并停止。`is_playing()` 同时报告后台读取或解码错误。
 
-`audio_output()` 提供单个音频消费端；通过 `SoundState::set_movie_output` 接入声音状态或已连接的 `Mixer`，不占六十四个脚本声音通道。设备混音不等待文件或解码，暂缺输出时保留电影消费位置。直接调用 `SoundState::mix_stereo` 的离线混音等待所需数据。有音轨时以实际采样消费为时钟；无音轨时由宿主调用 `advance(seconds)`。`set_volume` 接受 0～100，静音仍推进播放。
+`audio_output()` 提供单个音频消费端；通过 `SoundState::set_movie_output` 接入声音状态或已连接的 `Mixer`，不占六十四个脚本声音通道。设备混音不等待文件或解码。已预取的静音区间会照常推进时钟，预取不足时保留电影消费位置。直接调用 `SoundState::mix_stereo` 的离线混音等待所需数据。有音轨时以实际采样消费为时钟；无音轨时由宿主调用 `advance(seconds)`。`set_volume` 接受 0～100，静音仍推进播放。
 
 多播放器使用 `SoundState::set_movie_track(handle, output)` 登记独立音轨，传入 None 移除该句柄；零号保留给 `set_movie_output`。替换或移除一条音轨保留其他音轨与普通声音通道。连接独立 `Mixer` 前后的登记都有效，各播放器按自身实际消费的采样推进时钟。
 
