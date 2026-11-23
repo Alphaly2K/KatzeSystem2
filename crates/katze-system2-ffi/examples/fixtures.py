@@ -148,6 +148,17 @@ ordinary_model = bytearray(b"".join([
 ]))
 
 
+model_attributes = bytearray(native(66, 54, 0, 64) + instruction(0x26, 0) + native(906, 4, 80, 1))
+for index, values in ((8, (-7, 10, -23)), (9, (0, 0, 0))):
+    model_attributes.extend(native(910, 4, index, 16, 20, 24))
+    for address, expected in zip((16, 20, 24), values):
+        model_attributes.extend(b"\x13\x13" + words(address) + b"\x03" + words(expected & 0xFFFFFFFF))
+        failure = native(932, 0)
+        model_attributes.extend(instruction(0x28, len(model_attributes) + 6 + len(failure)) + failure)
+model_attributes.extend(instruction(0x3B))
+(root / "model-attributes.kcs").write_bytes(kcs(model_attributes, [(64, b"actor"), (80, b"model,1,0,5")]))
+
+
 def expect_model_busy(expected):
     ordinary_model.extend(native(909, 4))
     # A mismatched status reaches the invalid refresh call and fails the step.
@@ -198,7 +209,8 @@ wait 100
 """)
 (root / "model.pfl").write_bytes(b"#charaname\n1\tactor\tactor.psz\n#motname\n1\t0\tstand\tface.dif\tbody.dif")
 (root / "actor.psz").write_bytes(b"PSZ\0synthetic bytes")
-(root / "face.dif").write_bytes(b"#include\nshared.inc\n#pattern\nsmile 1\n")
+(root / "face.dif").write_bytes(b"#include\nshared.inc\n#pattern\nsmile 1\n#attribute\n7 1 2 3\n8 -5 7 -23\n")
+(root / "m2view.cnf").write_bytes(b"#screenmag\n1.5\n")
 (root / "shared.inc").write_bytes(b"#dif\nsmile 0\n")
 (root / "body.dif").write_bytes(b"#pattern\nbody 1\n")
 

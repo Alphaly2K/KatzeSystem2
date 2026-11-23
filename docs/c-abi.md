@@ -36,7 +36,7 @@
 
 `get_setting` 和 `set_setting` 读取及修改整个会话的模型设置，键使用 `KATZE_MODEL_*` 常量。惯性级别和开关带有脚本编码的组名，其他设置的组名为空。`get_setting` 返回 `KATZE_OK` 时将有符号值送到脚本的局部数值槽，返回 `KATZE_ABSENT` 时保留该槽原值。`reset_settings` 恢复宿主配置的默认值。`reset_view` 使用会话逻辑宽高重建模型视图。这些回调均可省略，也可以返回 `KATZE_ABSENT` 跳过操作。
 
-普通模型任务可通过 `clear_actions` 清理动作，或通过 `advance_action` 推进当前动作。`start_action` 使用脚本编码下的动作名。`action_active` 返回 `KATZE_OK` 表示仍在进行。以上回调均可省略，`KATZE_ABSENT` 表示跳过请求或动作已结束。`attribute` 可选回传三个有符号属性值，缺失时脚本读取零。
+普通模型任务可通过 `clear_actions` 清理动作，或通过 `advance_action` 推进当前动作。`start_action` 使用脚本编码下的动作名。`action_active` 返回 `KATZE_OK` 表示仍在进行。以上回调均可省略，`KATZE_ABSENT` 表示跳过请求或动作已结束。`attribute` 可选回传三个有符号属性值。省略回调时，从表情差分表读取属性，并按模型视图配置缩放前两个值。原表无记录或回调返回 `KATZE_ABSENT` 时，脚本读取三个零。
 
 `set_differences` 接收脚本编码下的差分选择和原始模式值。`current_differences` 返回当前选中的键，以逗号分隔，最多 2047 字节且不含 NUL。省略回调或返回 `KATZE_ABSENT` 时，更新请求直接完成，查询返回空字符串。
 

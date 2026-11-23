@@ -357,6 +357,7 @@ typedef struct KatzeModelHost {
     KatzeStatus (*advance_action)(uint64_t context, uint64_t token);
     KatzeStatus (*start_action)(uint64_t context, uint64_t token, KatzeBytes name);
     KatzeStatus (*action_active)(uint64_t context, uint64_t token);
+    /* If omitted, use the model expression table and view magnification. */
     KatzeStatus (*attribute)(uint64_t context, uint64_t token, uint32_t index, int32_t out[3]);
     /* Optional difference controls. keys uses the script encoding and mode is
      * passed through from the script. ABSENT skips the update or returns an

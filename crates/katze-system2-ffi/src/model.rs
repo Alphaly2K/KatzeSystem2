@@ -1,3 +1,5 @@
+mod attribute;
+
 use super::{ABSENT, Bytes, Failure, FfiResult, OK, Status, read_info, source::SourceReader, view};
 use katze_system2::{
     Error, Result,
@@ -191,6 +193,11 @@ impl ModelServices for Services {
             return Ok(None);
         };
         let [expression, body] = source.read_difference_tables(resources)?;
+        let attributes = if self.callbacks.attribute.is_none() {
+            Some(attribute::Attributes::read(&expression, resources)?)
+        } else {
+            None
+        };
         let psz = Box::new(source.psz);
         let input = Input {
             psz: SourceReader::new(&psz)?,
@@ -208,6 +215,7 @@ impl ModelServices for Services {
         Ok(Some(Box::new(Player {
             services: *self,
             token,
+            attributes,
             _psz: psz,
         })))
     }
@@ -216,6 +224,7 @@ impl ModelServices for Services {
 struct Player {
     services: Services,
     token: u64,
+    attributes: Option<attribute::Attributes>,
     _psz: Box<SharedSource>,
 }
 
@@ -361,19 +370,19 @@ impl ModelPlayer for Player {
     }
 
     fn attribute(&mut self, index: u32) -> Result<Option<[i32; 3]>> {
-        let Some(callback) = self.services.callbacks.attribute else {
-            return Ok(None);
-        };
-        let mut values = [0; 3];
-        let status = unsafe {
-            callback(
-                self.services.callbacks.context,
-                self.token,
-                index,
-                values.as_mut_ptr(),
-            )
-        };
-        Ok(available(status, "query attribute")?.then_some(values))
+        if let Some(callback) = self.services.callbacks.attribute {
+            let mut values = [0; 3];
+            let status = unsafe {
+                callback(
+                    self.services.callbacks.context,
+                    self.token,
+                    index,
+                    values.as_mut_ptr(),
+                )
+            };
+            return Ok(available(status, "query attribute")?.then_some(values));
+        }
+        Ok(self.attributes.as_ref().and_then(|table| table.get(index)))
     }
 
     fn start_action(&mut self, name: &[u8]) -> Result<()> {

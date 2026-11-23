@@ -188,7 +188,7 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
         name = "text-entry.kcs";
     }
     static const char *const model_files[] = {
-        "actor.fes", "model.pfl", "actor.psz", "face.dif", "shared.inc", "body.dif",
+        "actor.fes", "model.pfl", "actor.psz", "face.dif", "shared.inc", "body.dif", "m2view.cnf",
     };
     if (name_is(request->name.bytes, "model.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
@@ -197,6 +197,10 @@ static KatzeStatus open_source(uint64_t context, const KatzeOpenRequest *request
     if (host->model_authored_voice) {
         if (name_is(request->name.bytes, "tone.lpb")) name = "tone.lpb";
         if (name_is(request->name.bytes, "tone.dbt")) name = "tone.dbt";
+    }
+    if (name_is(request->name.bytes, "model-attributes.kcs")) {
+        assert(request->mode == KATZE_ARCHIVE_FIRST);
+        name = "model-attributes.kcs";
     }
     if (name_is(request->name.bytes, "model-ordinary.kcs")) {
         assert(request->mode == KATZE_ARCHIVE_FIRST);
@@ -619,7 +623,7 @@ static KatzeStatus open_model(uint64_t context, const KatzeModelInput *input, ui
     must(input->psz.read_at(input->psz.source, 0, signature, sizeof(signature), &read));
     assert(read == sizeof(signature) && !memcmp(signature, "PSZ\0", sizeof(signature)));
     assert(name_is(input->initial_motion, "stand") && name_is(input->options, "5"));
-    assert(name_is(input->expression_table, "#dif\nsmile 0\n#pattern\nsmile 1\n"));
+    assert(name_is(input->expression_table, "#dif\nsmile 0\n#pattern\nsmile 1\n#attribute\n7 1 2 3\n8 -5 7 -23\n"));
     assert(name_is(input->body_table, "#pattern\nbody 1\n"));
     host->model_source = input->psz;
     ++host->model_opened;
@@ -1640,6 +1644,23 @@ int main(int argc, char *argv[]) {
         must(api->destroy(actor.session));
         assert(actor.model_closed == 1 && actor.opened == actor.closed);
     }
+    Host attributes = { .root = argv[2] };
+    KatzeHost attributes_services = services;
+    attributes_services.context = (uint64_t)(uintptr_t)&attributes;
+    KatzeModelHost attributes_model = model_host;
+    attributes_model.context = attributes_services.context;
+    attributes_model.set_plane_position = NULL;
+    KatzeCreateInfo attributes_create = model_create;
+    attributes_create.host = &attributes_services;
+    attributes_create.entry = (KatzeBytes)BYTES("model-attributes");
+    attributes_create.model = &attributes_model;
+    must(api->create(&attributes_create, &attributes.session));
+    const KatzeFrameTime attributes_time = { 1, 1, 17 };
+    uint32_t attributes_flags;
+    must(api->step(attributes.session, &attributes_time, &attributes_flags));
+    must(api->destroy(attributes.session));
+    assert(attributes.model_opened == 1 && attributes.model_closed == 1);
+    assert(attributes.opened == attributes.closed);
     Host cursor = { .root = argv[2] };
     KatzeHost cursor_services = services;
     cursor_services.context = (uint64_t)(uintptr_t)&cursor;
