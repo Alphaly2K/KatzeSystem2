@@ -26,11 +26,20 @@ struct State {
     clock: f64,
     decoded_until: f64,
     end: Option<f64>,
-    first: Option<MovieFrame>,
+    due_video: Option<MovieFrame>,
     video: VecDeque<MovieFrame>,
     audio: VecDeque<Chunk>,
     error: Option<Error>,
     gain: f32,
+}
+
+impl State {
+    fn collect_due_video(&mut self) {
+        let due = self.clock + 1e-9;
+        while self.video.front().is_some_and(|frame| frame.time <= due) {
+            self.due_video = self.video.pop_front();
+        }
+    }
 }
 
 struct Shared {
@@ -206,7 +215,7 @@ impl Player {
             state.playing = false;
             state.audio.clear();
             state.video.clear();
-            state.first = None;
+            state.due_video = None;
             self.shared.changed.notify_all();
             playing
         };
@@ -232,16 +241,8 @@ impl Player {
         if let Some(error) = &state.error {
             return Err(error.clone());
         }
-        let due = state.clock + 1e-9;
-        let mut frame = if state.first.as_ref().is_some_and(|frame| frame.time <= due) {
-            state.first.take()
-        } else {
-            None
-        };
-        while state.video.front().is_some_and(|frame| frame.time <= due) {
-            frame = state.video.pop_front();
-        }
-        Ok(frame)
+        state.collect_due_video();
+        Ok(state.due_video.take())
     }
 
     /// 无音轨时由宿主提供时钟；有音轨时以实际采样消费为准。
@@ -342,7 +343,6 @@ struct Decode {
     remaining: Option<u32>,
     origin: f64,
     end: f64,
-    first: bool,
 }
 
 impl Decode {
@@ -352,7 +352,6 @@ impl Decode {
             remaining: (!matches!(count, 0 | u32::MAX)).then_some(count),
             origin: 0.,
             end: 0.,
-            first: true,
         }
     }
 
@@ -378,14 +377,11 @@ impl Decode {
             }
             self.end = self.end.max(frame.time + 1. / shared.metadata.frame_rate);
             frame.time += self.origin;
-            if self.first {
-                state.first = Some(frame);
-                self.first = false;
-            } else {
-                state.video.push_back(frame);
-                while state.video.len() > shared.video_capacity {
-                    state.video.pop_front();
-                }
+            state.video.push_back(frame);
+            if state.video.len() > shared.video_capacity {
+                // A decode step may finish before the host presents the due frame.
+                state.collect_due_video();
+                state.video.truncate(shared.video_capacity);
             }
         }
         if let Some(audio) = decoded.audio.filter(|audio| !audio.samples.is_empty()) {

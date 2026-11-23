@@ -1096,3 +1096,75 @@ fn waiting_movie_mix_interpolates_across_a_pending_chunk() -> Result<()> {
     assert!(!player.is_playing()?);
     Ok(())
 }
+
+#[test]
+fn prefetch_preserves_the_due_frame_when_presenting_before_audio() -> Result<()> {
+    use katze_system2::{
+        host::{
+            graphics::Surface,
+            media::DecodeMode,
+            movie::{
+                MovieAudio, MovieDecoded, MovieDecoder, MovieDecoderFactory, MovieFrame,
+                MovieMetadata,
+            },
+            storage::SharedSource,
+        },
+        movie::Player,
+    };
+
+    struct Clip;
+    struct Decoder(u32);
+    impl MovieDecoderFactory for Clip {
+        fn open(&self, _: SharedSource) -> Result<Box<dyn MovieDecoder>> {
+            Ok(Box::new(Decoder(0)))
+        }
+    }
+    impl MovieDecoder for Decoder {
+        fn metadata(&self) -> MovieMetadata {
+            MovieMetadata {
+                size: [1, 1],
+                frame_rate: 64.,
+                sample_rate: 64,
+                duration: 1.,
+            }
+        }
+        fn time(&self) -> f64 {
+            f64::from(self.0) / 64.
+        }
+        fn rewind(&mut self) -> Result<()> {
+            self.0 = 0;
+            Ok(())
+        }
+        fn advance(&mut self, _: f64) -> Result<MovieDecoded> {
+            let audio_time = self.time();
+            self.0 += 1;
+            Ok(MovieDecoded {
+                video: Some(MovieFrame {
+                    time: self.time() + 1. / 64.,
+                    surface: Surface::new([1, 1])?,
+                }),
+                audio: Some(MovieAudio {
+                    time: audio_time,
+                    samples: vec![0.25; 2],
+                }),
+                ended: self.0 == 64,
+            })
+        }
+    }
+
+    let mut player =
+        Player::with_decode_mode(Arc::new(Vec::new()), Arc::new(Clip), DecodeMode::Inline)?;
+    player.play(1)?;
+    let audio = player.audio_output();
+    for tick in 0..40 {
+        player.advance(1. / 64.)?;
+        if [20, 35].contains(&tick) {
+            assert_eq!(
+                player.take_video()?.map(|frame| frame.time),
+                Some(f64::from(tick) / 64.)
+            );
+        }
+        audio.mix_stereo(64, &mut [0.; 2])?;
+    }
+    Ok(())
+}
