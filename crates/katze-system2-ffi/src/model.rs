@@ -83,6 +83,7 @@ pub struct ModelHostCallbacks {
     start_fade: Option<SetMode>,
     set_color_filter: Option<SetMode>,
     seek_lip_track: Option<SetMode>,
+    set_plane_position: Option<unsafe extern "C" fn(u64, u64, f32, f32) -> Status>,
 }
 
 #[derive(Clone, Copy)]
@@ -519,7 +520,12 @@ impl ModelPlayer for Player {
         )
     }
 
-    fn frame(&mut self, time: u32, task_tick: u32) -> Result<Option<ModelFrame>> {
+    fn frame(&mut self, time: u32, task_tick: u32, [x, y]: [f32; 2]) -> Result<Option<ModelFrame>> {
+        let callbacks = self.services.callbacks;
+        if let Some(position) = callbacks.set_plane_position {
+            let status = unsafe { position(callbacks.context, self.token, x, y) };
+            available(status, "set model plane position")?;
+        }
         let mut output = Output::default();
         let status = unsafe {
             (self.services.frame)(

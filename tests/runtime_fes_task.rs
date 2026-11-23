@@ -2801,7 +2801,7 @@ fn destroying_a_model_only_scene_releases_the_player_and_drawable() {
         }
     }
     impl ModelPlayer for Player {
-        fn frame(&mut self, _: u32, _: u32) -> Result<Option<ModelFrame>> {
+        fn frame(&mut self, _: u32, _: u32, _: [f32; 2]) -> Result<Option<ModelFrame>> {
             Ok(Some(ModelFrame {
                 pixels: Arc::new(Surface::from_bgra([1, 1], vec![0, 0, 255, 255])?),
                 origin: [0; 2],

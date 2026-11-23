@@ -53,7 +53,7 @@ typedef struct Host {
     size_t model_voice_seeks;
     int model_authored_voice, model_host_filter;
     uint32_t model_filter;
-    size_t model_pending_checks, model_presented;
+    size_t model_pending_checks, model_presented, model_positions, model_frames;
     uint8_t model_frame_bgra[4], model_expected_alpha;
     uint32_t model_until;
     uint32_t model_fade_pending, model_fade_started, model_fade_duration;
@@ -889,10 +889,20 @@ static KatzeStatus model_effect_active(uint64_t context, uint64_t token, uint32_
     return KATZE_OK;
 }
 
+static KatzeStatus set_fes_model_position(uint64_t context, uint64_t token, float x, float y) {
+    Host *host = host_of(context);
+    assert(token == 17 && x == 20.f && y == 40.f);
+    assert(host->model_positions == host->model_frames);
+    ++host->model_positions;
+    return KATZE_OK;
+}
+
 static KatzeStatus model_frame(uint64_t context, uint64_t token, uint32_t time,
                                uint32_t task_tick, KatzeModelOutput *out) {
     Host *host = host_of(context);
     assert(token == 17 && time > 0 && task_tick < time);
+    ++host->model_frames;
+    assert(!host->model_positions || host->model_positions == host->model_frames);
     const uint8_t *pixels = host->model_filter && host->model_host_filter
         ? model_filtered_bgra : model_bgra;
     if (host->model_fade_pending) {
@@ -1545,6 +1555,7 @@ int main(int argc, char *argv[]) {
         .frame = model_frame, .close = close_model, .default_body_options = model_default_body_options,
         .get_setting = get_model_setting, .set_setting = set_model_setting,
         .reset_settings = reset_model_settings, .reset_view = reset_model_view,
+        .set_plane_position = set_fes_model_position,
     };
     KatzeModelHost old_model_host = model_host;
     old_model_host.struct_size = offsetof(KatzeModelHost, get_setting);
@@ -1565,6 +1576,7 @@ int main(int argc, char *argv[]) {
             assert(model.model_presented == presented);
     }
     assert(model.model_opened == 1 && model.model_options == 1);
+    assert(model.model_positions && model.model_positions == model.model_frames);
     assert(model.model_controls == 4);
     assert(model.model_mode == 1 && model.model_body == 1 && model.model_body_defaults == 1);
     assert(model.model_pending_checks > 1 && model.model_presented > 1 && model.model_presented < 12);
@@ -1578,6 +1590,7 @@ int main(int argc, char *argv[]) {
         actor_services.context = (uint64_t)(uintptr_t)&actor;
         KatzeModelHost actor_model = model_host;
         actor_model.context = actor_services.context;
+        actor_model.set_plane_position = NULL;
         actor_model.start_action = start_model_action;
         actor_model.action_active = query_model_action;
         actor_model.advance_action = advance_model_action;

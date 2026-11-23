@@ -404,6 +404,8 @@ typedef struct KatzeModelHost {
     /* While an accepted track is playing, supply its elapsed logical sound
      * tick before each model frame. UINT32_MAX suspends the cursor. */
     KatzeStatus (*seek_lip_track)(uint64_t context, uint64_t token, uint32_t tick);
+    /* Receive the plane's XY translation in logical pixels before frame. */
+    KatzeStatus (*set_plane_position)(uint64_t context, uint64_t token, float x, float y);
 } KatzeModelHost;
 
 /* All callbacks are optional. The toggle receives the current fullscreen flag

@@ -263,8 +263,14 @@ pub trait ModelPlayer {
     }
 
     /// Sample the model at the session millisecond timestamp and the elapsed
-    /// logical tick of its task. `None` hides its current frame.
-    fn frame(&mut self, system_time_ms: u32, task_tick: u32) -> Result<Option<ModelFrame>>;
+    /// logical tick of its task. `position` is the plane's XY translation
+    /// in logical pixels. `None` hides its current frame.
+    fn frame(
+        &mut self,
+        system_time_ms: u32,
+        task_tick: u32,
+        position: [f32; 2],
+    ) -> Result<Option<ModelFrame>>;
 }
 
 pub struct ModelFrame {

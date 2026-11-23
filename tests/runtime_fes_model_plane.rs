@@ -24,7 +24,7 @@ enum Event {
     BodyOptions(Vec<u8>),
     EffectsMode(u32),
     Tone([u32; 3]),
-    Frame(u32, u32),
+    Frame(u32, u32, [f32; 2]),
     Drop,
 }
 
@@ -138,8 +138,15 @@ impl ModelPlayer for Player {
         Ok(false)
     }
 
-    fn frame(&mut self, time: u32, task_tick: u32) -> Result<Option<ModelFrame>> {
-        self.events.borrow_mut().push(Event::Frame(time, task_tick));
+    fn frame(
+        &mut self,
+        time: u32,
+        task_tick: u32,
+        position: [f32; 2],
+    ) -> Result<Option<ModelFrame>> {
+        self.events
+            .borrow_mut()
+            .push(Event::Frame(time, task_tick, position));
         Ok(Some(ModelFrame {
             pixels: Arc::new(Surface::from_bgra([8, 12], [16, 32, 64, 255].repeat(96))?),
             origin: [-2, -3],
@@ -274,8 +281,8 @@ wait 100
         if available {
             let expected = [
                 Event::Open(b"model,1,0,5".to_vec()),
-                Event::Frame(40, 2),
-                Event::Frame(60, 3),
+                Event::Frame(40, 2, [20., 40.]),
+                Event::Frame(60, 3, [20., 40.]),
                 Event::Drop,
             ];
             let events = events.borrow();
@@ -302,7 +309,7 @@ fn resizing_a_model_frame_preserves_the_order_of_overlapping_planes() -> Result<
     }
 
     impl ModelPlayer for ResizingModel {
-        fn frame(&mut self, time: u32, _task_tick: u32) -> Result<Option<ModelFrame>> {
+        fn frame(&mut self, time: u32, _task_tick: u32, _: [f32; 2]) -> Result<Option<ModelFrame>> {
             let (size, origin) = if time == 20 {
                 (8, [-4; 2])
             } else {
@@ -478,7 +485,7 @@ fn model_body_resend_uses_current_defaults_until_explicitly_overridden() {
             Ok(())
         }
 
-        fn frame(&mut self, _: u32, _: u32) -> Result<Option<ModelFrame>> {
+        fn frame(&mut self, _: u32, _: u32, _: [f32; 2]) -> Result<Option<ModelFrame>> {
             Ok(None)
         }
     }
@@ -782,7 +789,7 @@ fn model_effect_wait_uses_media_status_even_for_hidden_planes() {
             Ok(now < self.0)
         }
 
-        fn frame(&mut self, _: u32, _: u32) -> Result<Option<ModelFrame>> {
+        fn frame(&mut self, _: u32, _: u32, _: [f32; 2]) -> Result<Option<ModelFrame>> {
             panic!("Hidden planes only query effect status");
         }
     }
@@ -1063,7 +1070,7 @@ fn ordinary_model_plane_opens_through_kcs_draws_and_releases() -> Result<()> {
     let drawable = runtime.drawables().get(id).unwrap();
     assert_eq!(drawable.bounds(), [[-2., -3., 0.], [6., 9., 0.]]);
     assert_eq!(drawable.transform().position(), [10., 20., 0.]);
-    assert!(events.borrow().contains(&Event::Frame(23, 2)));
+    assert!(events.borrow().contains(&Event::Frame(23, 2, [10., 20.])));
     assert_eq!(
         drawable
             .transformed_triangle(0, *Transform::default().matrix())

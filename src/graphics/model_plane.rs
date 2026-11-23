@@ -141,7 +141,11 @@ impl TaskObject for ModelPlane {
         let task_tick = self.plane.clock().elapsed();
         if let Some(player) = &mut self.player {
             self.voice.update(self.plane.id(), player.as_mut(), host)?;
-            let frame = player.frame(host.system_time_ms(), task_tick)?;
+            let [x, y, _] = host
+                .drawables()
+                .and_then(|drawables| drawables.get(self.plane.id()))
+                .map_or([0.; 3], |drawable| drawable.transform().position());
+            let frame = player.frame(host.system_time_ms(), task_tick, [x, y])?;
             self.draw_frame(host, frame)?;
         }
         Ok(true)

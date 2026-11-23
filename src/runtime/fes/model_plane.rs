@@ -163,7 +163,12 @@ impl<F: ObjectFactory> Store<'_, F> {
                     .map(|object| object.clock().elapsed())
             })
             .ok_or_else(|| Error::new(0, "FES 模型所属任务时钟不可用"))?;
-        let Some(mut frame) = player.frame(self.host.system_time_ms, task_tick)? else {
+        let Some(mut frame) = player.frame(
+            self.host.system_time_ms,
+            task_tick,
+            [position[0], position[1]],
+        )?
+        else {
             drawables.set_display(handle, 0);
             return Ok(());
         };
