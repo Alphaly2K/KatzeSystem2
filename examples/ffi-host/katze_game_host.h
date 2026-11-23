@@ -47,6 +47,11 @@ KatzeStatus katze_game_step_async(KatzeSession, uint32_t tick, uint32_t millisec
 KatzeStatus katze_game_step_async_report(KatzeSession, uint32_t tick, uint32_t milliseconds,
                                         uint8_t *diagnostic, size_t capacity,
                                         void (*finished)(KatzeStatus, uint32_t flags, size_t written));
+/* Queue software presentation with the same buffer and completion rules.
+ * Pixels are available through katze_game_pixels after a successful completion. */
+KatzeStatus katze_game_present_async_report(KatzeSession, uint8_t *diagnostic,
+                                           size_t capacity,
+                                           void (*finished)(KatzeStatus, size_t written));
 
 void katze_game_pointer(const KatzeCreateInfo *, int32_t x, int32_t y, uint32_t active);
 void katze_game_button(const KatzeCreateInfo *, uint32_t source, uint32_t code, uint32_t down);

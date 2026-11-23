@@ -93,3 +93,5 @@ cc -std=c11 -Wall -Wextra -Werror -pthread -I "$binding/include" \
 在 macOS，示例宿主可通过 `katze_game_attach_surface` 接收 BGRA IOSurface。`katze_game_present_surface` 在 GPU 完成后返回，`katze_game_present_surface_async` 则通过回调报告 GPU 完成状态。输出尺寸可与逻辑尺寸不同，输入仍使用逻辑坐标。
 
 示例宿主的 `katze_game_step_async` 可将一次推进提交到会话线程。收到完成通知前，宿主应缓存输入和窗口事件。回调与已接受的工作会在销毁前结束，独立混音可在推进和呈现期间继续。`katze_game_step_async_report` 可把异步错误写入调用者提供的缓冲区，回调给出 UTF-8 实际长度。缓冲区有限时保留完整字符组成的前缀。队列拒绝请求时，通过调用线程的 `copy_last_error` 查询原因。
+
+`katze_game_present_async_report` 以同样的完成与诊断规则提交软件呈现。收到成功回调后通过 `katze_game_pixels` 复制 BGRA 帧。

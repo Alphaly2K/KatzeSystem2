@@ -458,6 +458,25 @@ pub fn present_async_with(
     })
 }
 
+/// Queue presentation through the registered host graphics callback.
+#[doc(hidden)]
+pub fn present_async(
+    handle: Handle,
+    complete: impl FnOnce(Status, &str) + Send + 'static,
+) -> Status {
+    boundary(|| {
+        worker::check_caller()?;
+        worker::submit(
+            handle,
+            session::Session::present,
+            move |result| match result {
+                Ok(()) => complete(OK, ""),
+                Err(Failure(status, message)) => complete(status, &message),
+            },
+        )
+    })
+}
+
 extern "C" fn present(handle: Handle) -> Status {
     boundary(|| {
         worker::check_caller()?;
