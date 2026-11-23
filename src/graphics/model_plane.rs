@@ -138,9 +138,10 @@ impl TaskObject for ModelPlane {
         if !self.plane.update_body(host, increment, budget)? {
             return Ok(false);
         }
+        let task_tick = self.plane.clock().elapsed();
         if let Some(player) = &mut self.player {
             self.voice.update(self.plane.id(), player.as_mut(), host)?;
-            let frame = player.frame(host.system_time_ms())?;
+            let frame = player.frame(host.system_time_ms(), task_tick)?;
             self.draw_frame(host, frame)?;
         }
         Ok(true)

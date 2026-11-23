@@ -256,8 +256,9 @@ pub trait ModelPlayer {
         Ok(false)
     }
 
-    /// Sample the model at the host's session timestamp. `None` hides its current frame.
-    fn frame(&mut self, system_time_ms: u32) -> Result<Option<ModelFrame>>;
+    /// Sample the model at the session millisecond timestamp and the elapsed
+    /// logical tick of its task. `None` hides its current frame.
+    fn frame(&mut self, system_time_ms: u32, task_tick: u32) -> Result<Option<ModelFrame>>;
 }
 
 pub struct ModelFrame {

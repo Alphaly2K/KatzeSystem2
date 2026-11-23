@@ -134,7 +134,7 @@ impl<F: ObjectFactory> Store<'_, F> {
             return self.update_fes_particle(owner, objects, handle);
         }
         if matches!(object.state, ObjectState::ModelPlane(_)) {
-            return self.update_fes_model_plane(objects, handle);
+            return self.update_fes_model_plane(owner, objects, handle);
         }
         let object = objects.get(handle).unwrap();
         if object.state.plane().is_none() {

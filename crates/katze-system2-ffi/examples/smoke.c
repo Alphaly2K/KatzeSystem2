@@ -880,9 +880,9 @@ static KatzeStatus model_effect_active(uint64_t context, uint64_t token, uint32_
 }
 
 static KatzeStatus model_frame(uint64_t context, uint64_t token, uint32_t time,
-                               KatzeModelOutput *out) {
+                               uint32_t task_tick, KatzeModelOutput *out) {
     Host *host = host_of(context);
-    assert(token == 17 && time > 0);
+    assert(token == 17 && time > 0 && task_tick < time);
     const uint8_t *pixels = host->model_filter && host->model_host_filter
         ? model_filtered_bgra : model_bgra;
     if (host->model_fade_pending) {

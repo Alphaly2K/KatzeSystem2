@@ -79,6 +79,7 @@ impl ModelPlaneState {
 impl<F: ObjectFactory> Store<'_, F> {
     pub(super) fn update_fes_model_plane(
         &mut self,
+        owner: u32,
         objects: &mut Objects,
         handle: u32,
     ) -> Result<()> {
@@ -152,7 +153,17 @@ impl<F: ObjectFactory> Store<'_, F> {
             drawables.set_display(handle, 0);
             return Ok(());
         }
-        let Some(mut frame) = player.frame(self.host.system_time_ms)? else {
+        let task_tick = self
+            .running
+            .get(&owner)
+            .map(|task| task.clock.elapsed())
+            .or_else(|| {
+                self.objects
+                    .get(&owner)
+                    .map(|object| object.clock().elapsed())
+            })
+            .ok_or_else(|| Error::new(0, "FES 模型所属任务时钟不可用"))?;
+        let Some(mut frame) = player.frame(self.host.system_time_ms, task_tick)? else {
             drawables.set_display(handle, 0);
             return Ok(());
         };

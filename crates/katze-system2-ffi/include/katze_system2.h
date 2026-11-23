@@ -336,8 +336,9 @@ typedef struct KatzeModelHost {
     KatzeStatus (*set_effects_mode)(uint64_t context, uint64_t token, uint32_t mode);
     KatzeStatus (*set_tone)(uint64_t context, uint64_t token, const uint32_t rgb_percent[3]);
     KatzeStatus (*effects_active)(uint64_t context, uint64_t token, uint32_t system_time_ms);
+    /* task_tick is the model task's elapsed logical clock. */
     KatzeStatus (*frame)(uint64_t context, uint64_t token, uint32_t system_time_ms,
-                         KatzeModelOutput *out);
+                         uint32_t task_tick, KatzeModelOutput *out);
     void (*close)(uint64_t context, uint64_t token);
     /* Default difference keys for the current selection, in the
      * script encoding without NUL. Return ABSENT for an empty default.

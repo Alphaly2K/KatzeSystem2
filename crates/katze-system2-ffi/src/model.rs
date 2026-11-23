@@ -36,7 +36,7 @@ pub type Open = unsafe extern "C" fn(u64, *const Input, *mut u64) -> Status;
 pub type SetOptions = unsafe extern "C" fn(u64, u64, Bytes, u32) -> Status;
 pub type SetMode = unsafe extern "C" fn(u64, u64, u32) -> Status;
 pub type SetTone = unsafe extern "C" fn(u64, u64, *const u32) -> Status;
-pub type Frame = unsafe extern "C" fn(u64, u64, u32, *mut Output) -> Status;
+pub type Frame = unsafe extern "C" fn(u64, u64, u32, u32, *mut Output) -> Status;
 pub type Close = unsafe extern "C" fn(u64, u64);
 
 type DefaultBodyOptions = unsafe extern "C" fn(u64, u64, *mut Bytes) -> Status;
@@ -507,13 +507,14 @@ impl ModelPlayer for Player {
         )
     }
 
-    fn frame(&mut self, time: u32) -> Result<Option<ModelFrame>> {
+    fn frame(&mut self, time: u32, task_tick: u32) -> Result<Option<ModelFrame>> {
         let mut output = Output::default();
         let status = unsafe {
             (self.services.frame)(
                 self.services.callbacks.context,
                 self.token,
                 time,
+                task_tick,
                 &mut output,
             )
         };

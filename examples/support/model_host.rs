@@ -541,7 +541,7 @@ impl ModelPlayer for Player {
         self.request_words(b'A', &[system_time_ms])
     }
 
-    fn frame(&mut self, system_time_ms: u32) -> Result<Option<ModelFrame>> {
+    fn frame(&mut self, system_time_ms: u32, _task_tick: u32) -> Result<Option<ModelFrame>> {
         self.sync_configuration()?;
         let mut request = [b'F', 0, 0, 0, 0];
         request[1..].copy_from_slice(&system_time_ms.to_le_bytes());
