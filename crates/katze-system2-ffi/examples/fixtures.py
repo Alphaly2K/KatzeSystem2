@@ -396,6 +396,16 @@ text_entry = b"".join([
     (112, b"%d[G0]:%s[G4]"), (128, b""),
 ]))
 
+script_messages = b"".join([
+    native(1, 64), native(1040, 96), native(65),
+    native(1, 128), native(1040, 160), native(1),
+    instruction(0x3B),
+])
+(root / "script-messages.kcs").write_bytes(kcs(script_messages, [
+    (64, "猫のログ".encode("cp932")), (96, "中文日志".encode("utf8")),
+    (128, "失敗前".encode("cp932")), (160, "错误前".encode("utf8")),
+]))
+
 read_key = native(285, 0) + instruction(0x26, 0) + native(567, 64, 80)
 (root / "bindings.kcs").write_bytes(kcs(
     read_key + native(65) + read_key + native(361) + instruction(0x3B),

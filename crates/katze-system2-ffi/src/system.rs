@@ -61,6 +61,11 @@ impl SystemHostCallbacks {
         }
     }
 
+    pub fn set_script_message(&mut self, context: u64, callback: ScriptMessage) {
+        self.context = context;
+        self.script_message = Some(callback);
+    }
+
     pub(super) unsafe fn read(info: *const Self) -> FfiResult<Self> {
         let info = unsafe { read_info(info)? };
         if info.reserved != 0 {

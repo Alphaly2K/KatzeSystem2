@@ -19,6 +19,12 @@ const KatzeCreateInfo *katze_game_mount(const char *directory, const char *encod
 KatzeStatus katze_game_set_movie_host(const KatzeCreateInfo *, const KatzeMovieHost *);
 KatzeStatus katze_game_set_model_host(const KatzeCreateInfo *, const KatzeModelHost *);
 
+/* Opt in before creating the session. Drain between session operations or
+ * after destroy. Each UTF-8 message is valid only during the callback. */
+void katze_game_enable_script_messages(const KatzeCreateInfo *);
+void katze_game_drain_script_messages(const KatzeCreateInfo *,
+                                      void (*report)(const uint8_t *, size_t));
+
 /* Call between session operations. pixels copies the last presented BGRA frame.
  * Button source 0 denotes keyboard virtual keys. Source 1 denotes mouse codes
  * 1 (left), 2 (right), 3 (middle), 6 (wheel up) and 7 (wheel down). */

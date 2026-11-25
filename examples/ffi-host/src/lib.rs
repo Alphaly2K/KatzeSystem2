@@ -9,6 +9,7 @@ mod input;
 #[cfg(target_os = "macos")]
 mod metal;
 mod movie;
+mod script_log;
 mod storage;
 mod window;
 use input::Device;
@@ -61,6 +62,7 @@ struct Host {
     window_callbacks: katze_system2_ffi::host_types::WindowHostCallbacks,
     window_actions: VecDeque<u32>,
     system_callbacks: SystemHostCallbacks,
+    script_messages: Vec<String>,
     input: Device,
 }
 
@@ -425,6 +427,7 @@ fn mount(
         window_callbacks: window::callbacks(),
         window_actions: VecDeque::new(),
         system_callbacks: SystemHostCallbacks::with_local_time(local_time),
+        script_messages: Vec::new(),
         input: Device::default(),
     });
     host.callbacks.context = (&mut *host as *mut Host) as u64;
