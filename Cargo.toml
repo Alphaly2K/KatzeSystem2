@@ -14,7 +14,7 @@ include = [
 ]
 
 [workspace]
-members = ["crates/katze-system2-ffi", "examples/desktop", "examples/ffi-host", "tools/katze-script"]
+members = ["crates/katze-system2-ffi", "examples/desktop", "crates/katze-system2-host", "tools/katze-script"]
 default-members = ["."]
 resolver = "3"
 

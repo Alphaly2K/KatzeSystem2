@@ -1,5 +1,5 @@
 #[allow(dead_code)]
-#[path = "../../desktop/src/support/metal.rs"]
+#[path = "../../../examples/desktop/src/support/metal.rs"]
 mod renderer;
 
 use super::{ERROR, Host, INVALID, OK};

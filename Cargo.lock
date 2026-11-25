@@ -421,7 +421,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "katze-system2-example-host"
+name = "katze-system2-host"
 version = "0.1.0"
 dependencies = [
  "blowfish",

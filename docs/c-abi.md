@@ -84,7 +84,7 @@ cc -std=c11 -Wall -Wextra -Werror -pthread -I "$binding/include" \
 
 在 Windows 上，用 MinGW 的 `gcc` 编译同一份 `smoke.c`，保留 `-pthread`，传入 `katze_system2_ffi.dll` 和合成资源目录。
 
-构建 `cargo build --locked --release -p katze-system2-example-host` 可得到带 MPEG 解码、文件路由、系统回退字体、软件绘制、输入和隔离存档的示例动态库。示例宿主可用 `--no-default-features` 省略内置 MPEG。这个宿主构建也提供 `katze_system2_get_api`，声明见 `examples/ffi-host/katze_game_host.h`。
+构建 `cargo build --locked --release -p katze-system2-host` 可得到带 MPEG 解码、文件路由、系统回退字体、软件绘制、输入和隔离存档的宿主动态库。宿主可用 `--no-default-features` 省略内置 MPEG。宿主通过 `katze_game_get_api_v1` 提供版本化函数表，也提供 `katze_system2_get_api`，声明见 `crates/katze-system2-host/katze_game_host.h`。
 
 设置存档目录后，示例宿主将脚本文件和截图写入该目录。脚本可以使用相对路径或目录下的绝对路径，父目录须已存在。显式文件读取先在存档目录查找，再查询游戏目录和补丁。
 

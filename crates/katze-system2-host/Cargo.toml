@@ -1,5 +1,6 @@
 [package]
-name = "katze-system2-example-host"
+name = "katze-system2-host"
+description = "Native directory and rendering host for KatzeSystem2"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.87"
@@ -11,7 +12,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 katze-system2 = { path = "../.." }
-katze-system2-ffi = { path = "../../crates/katze-system2-ffi" }
+katze-system2-ffi = { path = "../katze-system2-ffi" }
 blowfish = "0.9.1"
 encoding_rs = "0.8.35"
 chrono = { version = "=0.4.42", default-features = false, features = ["clock"] }

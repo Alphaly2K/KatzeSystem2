@@ -1,9 +1,10 @@
 #[allow(dead_code, unused_imports)]
-#[path = "../../support/mod.rs"]
+#[path = "../../../examples/support/mod.rs"]
 mod support;
 
 #[cfg(feature = "device-audio")]
 mod audio;
+mod api;
 mod frames;
 mod input;
 #[cfg(target_os = "macos")]

@@ -7,6 +7,40 @@
 extern "C" {
 #endif
 
+#define KATZE_GAME_HOST_ABI_V1 1u
+#define KATZE_GAME_HOST_MAGIC UINT64_C(0x54534f485a54414b)
+
+typedef struct KatzeGameHostApiV1 {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint64_t magic;
+    const KatzeCreateInfo *(*mount)(const char *, const char *, const char *);
+    size_t (*unmount)(const KatzeCreateInfo *);
+    KatzeStatus (*set_movie_host)(const KatzeCreateInfo *, const KatzeMovieHost *);
+    KatzeStatus (*set_model_host)(const KatzeCreateInfo *, const KatzeModelHost *);
+    void (*enable_script_messages)(const KatzeCreateInfo *);
+    void (*drain_script_messages)(const KatzeCreateInfo *, void (*)(const uint8_t *, size_t));
+    size_t (*pixels)(const KatzeCreateInfo *, uint8_t *, size_t);
+    void (*pointer)(const KatzeCreateInfo *, int32_t, int32_t, uint32_t);
+    void (*button)(const KatzeCreateInfo *, uint32_t, uint32_t, uint32_t);
+    void (*focus)(const KatzeCreateInfo *, uint32_t);
+    uint32_t (*take_window_action)(const KatzeCreateInfo *);
+    KatzeStatus (*step_async)(KatzeSession, uint32_t, uint32_t, void (*)(KatzeStatus, uint32_t));
+    KatzeStatus (*step_async_report)(KatzeSession, uint32_t, uint32_t, uint8_t *, size_t,
+                                     void (*)(KatzeStatus, uint32_t, size_t));
+    KatzeStatus (*present_async_report)(KatzeSession, uint8_t *, size_t,
+                                        void (*)(KatzeStatus, size_t));
+    /* Metal surface and device audio functions are optional. */
+    KatzeStatus (*attach_surface)(const KatzeCreateInfo *, void *, uint32_t, uint32_t);
+    KatzeStatus (*present_surface)(const KatzeCreateInfo *, KatzeSession);
+    KatzeStatus (*present_surface_async)(const KatzeCreateInfo *, KatzeSession, void (*)(KatzeStatus));
+    void *(*audio_start)(KatzeSession, KatzeStatus (*)(KatzeSession, uint32_t, float *, size_t));
+    void (*audio_stop)(void *);
+} KatzeGameHostApiV1;
+
+/* The table has process lifetime. Check its version, size and required fields. */
+const KatzeGameHostApiV1 *katze_game_get_api_v1(size_t *out_size);
+
 /* Get the runtime table from the same library via katze_system2_get_api.
  * Mount gives one create request. Keep it mounted through session destruction.
  * An empty encoding selects CP932. An empty save directory disables persistence.
