@@ -69,6 +69,7 @@ pub struct HostState {
     pub(crate) frame_capture_task_id: u32,
     /// 消息记录生成显示时间时使用的全局比例；None 表示尚无时间上下文。
     pub message_time_scale: Option<u32>,
+    pub text_translation: crate::message::TextTranslation,
     pub message_defaults: Option<crate::message::MessageDefaults>,
     pub message_measurement_parameter: u32,
     pub fes_message_frame_delay: i32,
@@ -301,6 +302,10 @@ impl Host for CoreHost<'_> {
             .platform_settings
             .as_ref()
             .map_or(60, |s| s.window_fps)
+    }
+
+    fn text_translation(&mut self) -> Option<&mut crate::message::TextTranslation> {
+        Some(&mut self.host.text_translation)
     }
 
     fn message_time_scale(&self) -> Option<u32> {

@@ -93,6 +93,16 @@ impl Display {
     pub fn append(&mut self, text: &str) -> Result<()> {
         self.page.append(text)
     }
+    pub(super) fn replace_source(&mut self, text: &str) -> Result<bool> {
+        if text.len() > crate::read::MAX_BYTES || text.chars().count() > crate::read::MAX_ITEMS {
+            return Ok(false);
+        }
+        self.clear();
+        self.append(text)?;
+        self.dirty = Some(self.surface.bounds());
+        Ok(true)
+    }
+
     pub fn invalidate_layout(&mut self) {
         self.page.invalidate_layout();
     }

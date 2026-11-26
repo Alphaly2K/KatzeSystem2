@@ -280,6 +280,10 @@ impl Session {
         }
     }
 
+    pub(super) fn text_translation(&mut self) -> &mut katze_system2::message::TextTranslation {
+        self.game.text_translation()
+    }
+
     pub(super) fn text_entry(&mut self) -> FfiResult<(u64, Option<Arc<str>>)> {
         let Some(request) = self.game.text_entry_request() else {
             self.text_request = None;

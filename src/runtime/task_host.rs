@@ -138,6 +138,10 @@ impl<F: ObjectFactory> Host for ObjectHost<'_, F> {
             .map_or(60, |s| s.window_fps)
     }
 
+    fn text_translation(&mut self) -> Option<&mut crate::message::TextTranslation> {
+        Some(&mut self.host.text_translation)
+    }
+
     fn message_time_scale(&self) -> Option<u32> {
         self.host.message_time_scale
     }

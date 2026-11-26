@@ -382,6 +382,10 @@ pub trait Host {
         60
     }
 
+    fn text_translation(&mut self) -> Option<&mut crate::message::TextTranslation> {
+        None
+    }
+
     fn message_time_scale(&self) -> Option<u32> {
         None
     }
@@ -793,6 +797,10 @@ impl<T: Host + ?Sized> Host for &mut T {
 
     fn frame_rate(&self) -> u32 {
         (**self).frame_rate()
+    }
+
+    fn text_translation(&mut self) -> Option<&mut crate::message::TextTranslation> {
+        (**self).text_translation()
     }
 
     fn message_time_scale(&self) -> Option<u32> {

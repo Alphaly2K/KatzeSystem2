@@ -117,8 +117,11 @@ impl GameRuntime {
         self.0.mix_audio_stereo(sample_rate, output)
     }
 
-    /// The current text entry request, identified by the returned Arc. Use
-    /// `Arc::ptr_eq` to distinguish successive requests with the same text.
+    pub fn text_translation(&mut self) -> &mut crate::message::TextTranslation {
+        &mut self.0.host_mut().text_translation
+    }
+
+    /// The current text entry request, identified by the returned Arc.
     pub fn text_entry_request(&self) -> Option<Arc<str>> {
         self.0.text_entry_request()
     }

@@ -753,6 +753,7 @@ struct TestHost {
     drawings: Drawables,
     fonts: Fonts,
     submissions: Vec<Rect>,
+    translation: katze_system2::message::TextTranslation,
     image: Vec<u8>,
 }
 impl Host for TestHost {
@@ -765,6 +766,9 @@ impl Host for TestHost {
     fn image_data(&self, handle: u32) -> Result<&[u8]> {
         assert_eq!(handle, 1);
         Ok(&self.image)
+    }
+    fn text_translation(&mut self) -> Option<&mut katze_system2::message::TextTranslation> {
+        Some(&mut self.translation)
     }
     fn message_time_scale(&self) -> Option<u32> {
         Some(10)
@@ -823,6 +827,67 @@ fn send(
 }
 
 #[test]
+fn message_translation_preserves_controls_and_rejects_old_results() {
+    use std::sync::Arc;
+
+    let mut host = TestHost {
+        drawings: Drawables::default(),
+        fonts: Fonts,
+        submissions: Vec::new(),
+        translation: Default::default(),
+        image: Vec::new(),
+    };
+    let mut object = MessageObject::new(1, TextEncoding::Unicode);
+    host.translation
+        .configure(true, [(Arc::from("first"), Arc::from("開場"))].into());
+    send(
+        &mut object,
+        &mut host,
+        477,
+        0,
+        Some(&mut configuration(TextEncoding::Unicode, true)),
+    );
+    let mut text = b"first\\nsecond\\w4;third[base/ruby]\0".to_vec();
+    send(&mut object, &mut host, 479, 0, Some(&mut text));
+    assert_eq!(
+        object.display().unwrap().page().source(),
+        "開場\\nsecond\\w4;third[base/ruby]"
+    );
+    let second = host.translation.peek().unwrap().clone();
+    assert_eq!(&*second.source, "second");
+    host.translation.consume();
+    let third = host.translation.peek().unwrap().clone();
+    assert_eq!(&*third.source, "third");
+    host.translation.consume();
+    assert!(host.translation.peek().is_none());
+    assert!(
+        host.translation
+            .complete(second.id, Some(Arc::from("一段新對話")))
+    );
+    object.update_body(&mut host, 1, 4096).unwrap();
+    assert_eq!(
+        object.display().unwrap().page().source(),
+        "開場\\n一段新對話\\w4;third[base/ruby]"
+    );
+    assert!(
+        host.translation
+            .complete(third.id, Some(Arc::from("末尾[註]")))
+    );
+    object.update_body(&mut host, 1, 4096).unwrap();
+    assert_eq!(
+        object.display().unwrap().page().source(),
+        "開場\\n一段新對話\\w4;末尾\\[註\\][base/ruby]"
+    );
+    let mut text = b"later\0".to_vec();
+    send(&mut object, &mut host, 479, 0, Some(&mut text));
+    let old = host.translation.peek().unwrap().clone();
+    host.translation.configure(false, Default::default());
+    assert!(!host.translation.complete(old.id, Some(Arc::from("stale"))));
+    object.update_body(&mut host, 1, 4096).unwrap();
+    assert!(object.display().unwrap().page().source().ends_with("later"));
+}
+
+#[test]
 fn character_sets_keep_byte_removal_rules_and_survive_clear_and_reconfiguration() {
     fn lines(object: &mut MessageObject, host: &mut TestHost, shift: u32) -> Vec<String> {
         send(object, host, 469 + shift, 0, None);
@@ -839,6 +904,7 @@ fn character_sets_keep_byte_removal_rules_and_survive_clear_and_reconfiguration(
             drawings: Drawables::default(),
             fonts: Fonts,
             submissions: Vec::new(),
+            translation: Default::default(),
             image: Vec::new(),
         };
         let mut object = MessageObject::new(1, encoding);
@@ -890,6 +956,7 @@ fn shifts_redraw_completed_glyphs_preserve_pending_text_and_keep_absolute_offset
                 drawings: Drawables::default(),
                 fonts: Fonts,
                 submissions: Vec::new(),
+                translation: Default::default(),
                 image: Vec::new(),
             };
             let mut object = MessageObject::new(1, encoding);
@@ -987,6 +1054,7 @@ fn task_keeps_snapshot_separate_from_completion_and_reconfigures_without_resetti
         drawings: Drawables::default(),
         fonts: Fonts,
         submissions: Vec::new(),
+        translation: Default::default(),
         image: Vec::new(),
     };
     let mut object = MessageObject::new(1, TextEncoding::Cp932);
@@ -1092,6 +1160,7 @@ fn user_glyph_commands_retain_sources_across_clear_and_rebuild_mappings_on_confi
             drawings: Drawables::default(),
             fonts: Fonts,
             submissions: Vec::new(),
+            translation: Default::default(),
             image: frame(7),
         };
         let mut object = MessageObject::new(1, encoding);

@@ -1,6 +1,6 @@
 use super::{
-    BreakCharacters, Display, DisplaySettings, GlyphEffects, LayoutSettings, Style, StyleDefaults,
-    TextEncoding, TimingSettings, VerticalAlignment,
+    AtomKind, BreakCharacters, Display, DisplaySettings, GlyphEffects, LayoutSettings, Markup,
+    Style, StyleDefaults, TextEncoding, TimingSettings, VerticalAlignment,
 };
 use crate::graphics::PlaneObject;
 use crate::host::font::{FontRequest, FontServices};
@@ -8,6 +8,8 @@ use crate::kcs::{Host, Interpreter};
 use crate::runtime::{ObjectFactory, TaskObject, kind};
 use crate::task::{Command, CommandBuffers, CommandOutcome, Control, TaskClock};
 use crate::{Error, Result, read, text};
+
+use super::translation::{valid_text, write_literal};
 
 mod characters;
 use characters::CharacterSets;
@@ -146,6 +148,10 @@ pub struct MessageObject {
     complete_snapshot: bool,
     user_fonts: super::userfont::UserFonts,
     character_sets: CharacterSets,
+    translations: Vec<std::ops::Range<usize>>,
+    translated_page: bool,
+    translation_generation: u64,
+    last_draw_time: Option<u32>,
 }
 
 impl MessageObject {
@@ -162,6 +168,10 @@ impl MessageObject {
             complete_snapshot: true,
             user_fonts: super::userfont::UserFonts::default(),
             character_sets: CharacterSets::new(encoding),
+            translations: Vec::new(),
+            translated_page: false,
+            translation_generation: 0,
+            last_draw_time: None,
         }
     }
 
@@ -184,6 +194,126 @@ impl MessageObject {
         self.complete_snapshot
     }
 
+    fn append_message(&mut self, text: &str, host: &mut dyn Host) -> Result<()> {
+        let display = self.display.as_mut().unwrap();
+        let Some(translation) = host.text_translation().filter(|state| state.enabled()) else {
+            return display.append(text);
+        };
+        if self.translation_generation != translation.generation() {
+            self.translations.clear();
+            self.translation_generation = translation.generation();
+        }
+        let defaults = &self.configuration.as_ref().unwrap().defaults;
+        let ranges = if valid_text(text) && !text.contains(['\\', '[', ']']) {
+            vec![0..text.len()]
+        } else if let Ok(markup) = Markup::parse_with_encoding(text, defaults, self.encoding) {
+            let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+            for atom in markup.atoms {
+                let AtomKind::Character(character) = atom.kind else {
+                    continue;
+                };
+                let Some(raw) = text.get(atom.source.clone()) else {
+                    continue;
+                };
+                if atom.group.is_some() || !raw.chars().eq(std::iter::once(character)) {
+                    continue;
+                }
+                if let Some(run) = ranges.last_mut().filter(|run| run.end == atom.source.start) {
+                    run.end = atom.source.end;
+                } else {
+                    ranges.push(atom.source);
+                }
+            }
+            ranges
+        } else {
+            return display.append(text);
+        };
+        let mut cursor = 0;
+        let base = display.page().source().len();
+        let mut output = String::with_capacity(text.len());
+        let mut pending = Vec::new();
+        let mut replaced = false;
+        for range in ranges {
+            output.push_str(&text[cursor..range.start]);
+            let source = &text[range.clone()];
+            match translation.lookup(source) {
+                Some(Some(target)) if target != source && valid_text(target) => {
+                    write_literal(&mut output, target);
+                    replaced = true;
+                }
+                None => {
+                    let start = base + output.len();
+                    output.push_str(source);
+                    if translation.request(source) {
+                        pending.push(start..base + output.len());
+                    }
+                }
+                _ => output.push_str(source),
+            }
+            cursor = range.end;
+        }
+        output.push_str(&text[cursor..]);
+        if !display.page().can_append(&output) {
+            return display.append(text);
+        }
+        display.append(&output)?;
+        self.translated_page |= replaced;
+        self.translations.extend(pending);
+        Ok(())
+    }
+
+    fn refresh_translations(&mut self, host: &mut dyn Host) -> Result<bool> {
+        if self.translations.is_empty() {
+            return Ok(false);
+        }
+        let Some(translation) = host.text_translation() else {
+            return Ok(false);
+        };
+        if self.translation_generation != translation.generation() {
+            self.translations.clear();
+            return Ok(false);
+        }
+        let display = self.display.as_mut().unwrap();
+        let source = display.page().source();
+        if !self
+            .translations
+            .iter()
+            .any(|span| translation.lookup(&source[span.clone()]).is_some())
+        {
+            return Ok(false);
+        }
+        let mut updated = String::with_capacity(source.len());
+        let mut pending = Vec::new();
+        let mut cursor = 0;
+        for span in &self.translations {
+            updated.push_str(&source[cursor..span.start]);
+            let original = &source[span.clone()];
+            match translation.lookup(original) {
+                Some(Some(target)) if target != original => write_literal(&mut updated, target),
+                Some(_) => updated.push_str(original),
+                None => {
+                    let start = updated.len();
+                    updated.push_str(original);
+                    pending.push(start..updated.len());
+                }
+            }
+            cursor = span.end;
+        }
+        updated.push_str(&source[cursor..]);
+        let identical = updated == source;
+        let changed = !identical && display.replace_source(&updated)?;
+        if changed {
+            self.translated_page = true;
+            self.complete_snapshot = false;
+        }
+        self.translations = if changed || identical {
+            pending
+        } else {
+            Vec::new()
+        };
+        Ok(changed)
+    }
+
     fn prepare(&mut self, host: &mut dyn Host) -> Result<()> {
         let Some(display) = &mut self.display else {
             return Ok(());
@@ -195,13 +325,14 @@ impl MessageObject {
         let timing = config.timing(host.message_time_scale());
         let fonts = fonts(host)?;
         display.prepare_encoded(&config.layout, &timing, |c, s, encoding| {
-            measure(fonts, &config.font, c, s, encoding)
+            measure(fonts, &config.font, self.translated_page, c, s, encoding)
         })?;
         Ok(())
     }
 
     fn advance(&mut self, now: u32, host: &mut dyn Host) -> Result<bool> {
         self.prepare(host)?;
+        self.last_draw_time = Some(now);
         let config = self.configuration.as_ref().unwrap();
         let display = self.display.as_mut().unwrap();
         let fonts = fonts(host)?;
@@ -210,9 +341,12 @@ impl MessageObject {
                 if let Some(glyph) = self.user_fonts.glyph(c, encoding) {
                     Ok(glyph)
                 } else {
-                    fonts
-                        .rasterize(&config.font.for_glyph(style, encoding), c, s)
-                        .map(super::userfont::Glyph::Mask)
+                    with_message_font(
+                        config.font.for_glyph(style, encoding),
+                        self.translated_page,
+                        |font| fonts.rasterize(font, c, s),
+                    )
+                    .map(super::userfont::Glyph::Mask)
                 }
             })?
             .complete)
@@ -292,7 +426,7 @@ impl MessageObject {
                 config.settings,
                 &config.layout,
                 &timing,
-                |c, s, encoding| measure(fonts, &config.font, c, s, encoding),
+                |c, s, encoding| measure(fonts, &config.font, self.translated_page, c, s, encoding),
             )?;
         } else {
             let speed = self.display.as_ref().map(|d| d.page().speed());
@@ -302,7 +436,7 @@ impl MessageObject {
                 display.set_speed(speed);
             }
             display.prepare_encoded(&config.layout, &timing, |c, s, encoding| {
-                measure(fonts, &config.font, c, s, encoding)
+                measure(fonts, &config.font, self.translated_page, c, s, encoding)
             })?;
             self.display = Some(display);
             self.time = 0;
@@ -409,6 +543,15 @@ impl TaskObject for MessageObject {
         _budget: usize,
     ) -> Result<bool> {
         // 原文字主体只调用任务基类；时钟、子级和销毁由任务树处理。
+        if self.control().deletion_requested == 0 {
+            let was_complete = self.complete_snapshot;
+            if self.refresh_translations(host)? && !self.active {
+                if let Some(time) = self.last_draw_time {
+                    self.advance(if was_complete { u32::MAX } else { time }, host)?;
+                    self.submit(false, host)?;
+                }
+            }
+        }
         if self.control().deletion_requested == 0 && self.active {
             self.active = !self.advance(self.time, host)?;
             self.submit(false, host)?;
@@ -493,6 +636,9 @@ impl TaskObject for MessageObject {
                 }
                 if let Some(bytes) = buffers.data1.as_deref() {
                     if code == 456 {
+                        self.translations.clear();
+                        self.translated_page = false;
+                        self.last_draw_time = None;
                         host.drawables()
                             .ok_or_else(|| Error::new(0, "宿主未提供绘图对象服务"))?
                             .remove(self.plane.id());
@@ -528,10 +674,13 @@ impl TaskObject for MessageObject {
                         text.to_owned()
                     }
                 };
-                self.display.as_mut().unwrap().append(&text)?;
+                self.append_message(&text, host)?;
                 self.complete_snapshot = false;
             }
             459 => {
+                self.translations.clear();
+                self.translated_page = false;
+                self.last_draw_time = None;
                 if let Some(display) = &mut self.display {
                     display.clear();
                     self.submit(true, host)?;
@@ -610,9 +759,12 @@ impl TaskObject for MessageObject {
                         if let Some(glyph) = self.user_fonts.glyph(c, encoding) {
                             Ok(glyph)
                         } else {
-                            fonts
-                                .rasterize(&config.font.for_glyph(style, encoding), c, s)
-                                .map(super::userfont::Glyph::Mask)
+                            with_message_font(
+                                config.font.for_glyph(style, encoding),
+                                self.translated_page,
+                                |font| fonts.rasterize(font, c, s),
+                            )
+                            .map(super::userfont::Glyph::Mask)
                         }
                     })?;
                 self.submit(false, host)?;
@@ -687,16 +839,32 @@ impl TaskObject for MessageObject {
 fn measure(
     fonts: &mut dyn FontServices,
     request: &FontRequest,
+    translated_page: bool,
     character: char,
     size: u32,
     encoding: TextEncoding,
 ) -> Result<i32> {
-    if request.encoding == encoding {
-        fonts.measure(request, character, size)
-    } else {
-        let mut request = request.clone();
-        request.encoding = encoding;
-        fonts.measure(&request, character, size)
+    if request.encoding == encoding && !translated_page {
+        return fonts.measure(request, character, size);
+    }
+    let mut request = request.clone();
+    request.encoding = encoding;
+    with_message_font(request, translated_page, |font| {
+        fonts.measure(font, character, size)
+    })
+}
+
+fn with_message_font<T>(
+    mut request: FontRequest,
+    translated_page: bool,
+    mut render: impl FnMut(&FontRequest) -> Result<T>,
+) -> Result<T> {
+    match render(&request) {
+        Err(_) if translated_page && !request.name.is_empty() => {
+            request.name.clear();
+            render(&request)
+        }
+        result => result,
     }
 }
 

@@ -611,11 +611,38 @@ typedef struct KatzeApi {
 } KatzeApi;
 
 typedef KatzeStatus (*KatzeGetApi)(uint32_t abi_version, uint32_t table_size, const KatzeApi **out);
-/* Sole exported symbol. Pass KATZE_ABI_VERSION and sizeof(KatzeApi).
+/* Pass KATZE_ABI_VERSION and sizeof(KatzeApi).
  * A successful query returns a static immutable table for the library's
  * lifetime. On E_VERSION, *out is NULL. Version 0 is for development builds:
  * use the header shipped with the library. */
 KatzeStatus katze_system2_get_api(uint32_t abi_version, uint32_t table_size, const KatzeApi **out);
+
+typedef struct KatzeTextReplacement {
+    KatzeBytes source;
+    KatzeBytes translation;
+} KatzeTextReplacement;
+
+/* Optional translation extension for the CP932 and UTF-8 message planes.
+ * All strings are length-delimited UTF-8. configure copies the table and
+ * resets queued work. Online replies are applied on a later session step.
+ * Source and target are limited to 16 KiB each. The table accepts up to
+ * 262144 entries and 64 MiB of string data.
+ * The caller owns the output buffer for poll. ABSENT means no request.
+ * E_BUFFER writes the required length and leaves the request queued.
+ * Pass NULL to complete to keep the original text. ABSENT means the request
+ * was already completed or belongs to an earlier configuration. */
+typedef struct KatzeTranslationApiV1 {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    KatzeStatus (*configure)(KatzeSession session, uint32_t online,
+                             const KatzeTextReplacement *entries, size_t count);
+    KatzeStatus (*poll)(KatzeSession session, uint64_t *request, uint8_t *source,
+                        size_t capacity, size_t *written);
+    KatzeStatus (*complete)(KatzeSession session, uint64_t request,
+                            const KatzeBytes *translation);
+} KatzeTranslationApiV1;
+
+const KatzeTranslationApiV1 *katze_system2_get_translation_api_v1(void);
 
 #ifdef __cplusplus
 }

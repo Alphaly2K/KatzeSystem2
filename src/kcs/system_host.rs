@@ -200,6 +200,10 @@ impl<H: Host, S: SystemServices> Host for SystemHost<'_, H, S> {
         self.inner.frame_rate()
     }
 
+    fn text_translation(&mut self) -> Option<&mut crate::message::TextTranslation> {
+        self.inner.text_translation()
+    }
+
     fn message_time_scale(&self) -> Option<u32> {
         self.inner.message_time_scale()
     }

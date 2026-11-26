@@ -258,6 +258,11 @@ impl Page {
         }
     }
 
+    pub(super) fn can_append(&self, text: &str) -> bool {
+        text.len() <= read::MAX_BYTES - self.source.len()
+            && text.chars().count() <= read::MAX_ITEMS - self.characters
+    }
+
     /// 同一次 prepare 前的追加可共同组成一个标记或分组。
     pub fn append(&mut self, text: &str) -> Result<()> {
         let offset = self.source.len();

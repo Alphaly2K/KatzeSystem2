@@ -1,5 +1,8 @@
 //! 消息标记与供布局使用的文字片段。
 
+mod translation;
+pub use translation::{TextTranslation, TranslationRequest};
+
 use std::ops::Range;
 
 mod defaults;
