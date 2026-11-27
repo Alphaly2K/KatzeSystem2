@@ -51,8 +51,12 @@ impl Font {
         size: u32,
         allow_missing: bool,
     ) -> Result<GlyphMask> {
-        self.metrics(character, size, allow_missing)?;
-        let (metrics, coverage) = self.font.rasterize(character, size as f32);
+        let metrics = self.metrics(character, size, allow_missing)?;
+        let coverage = if (1..=64).contains(&size) && metrics.width != 0 && metrics.height != 0 {
+            self.supersampled_coverage(character, size, metrics)
+        } else {
+            self.font.rasterize(character, size as f32).1
+        };
         let baseline = self.baseline(size);
         GlyphMask::new(
             [metrics.width as u32, metrics.height as u32],
@@ -69,6 +73,34 @@ impl Font {
                 .map(|value| ((u32::from(value) * 64 + 127) / 255) as u8)
                 .collect(),
         )
+    }
+
+    fn supersampled_coverage(
+        &self,
+        character: char,
+        size: u32,
+        metrics: fontdue::Metrics,
+    ) -> Vec<u8> {
+        let (dense, coverage) = self.font.rasterize(character, size as f32 * 2.0);
+        let left = metrics.xmin * 2 - dense.xmin;
+        let top = dense.ymin + dense.height as i32 - (metrics.ymin + metrics.height as i32) * 2;
+        let sample = |x: i32, y: i32| {
+            if x >= 0 && y >= 0 && x < dense.width as i32 && y < dense.height as i32 {
+                u16::from(coverage[y as usize * dense.width + x as usize])
+            } else {
+                0
+            }
+        };
+        let mut output = Vec::with_capacity(metrics.width * metrics.height);
+        for y in 0..metrics.height as i32 {
+            for x in 0..metrics.width as i32 {
+                let x = left + x * 2;
+                let y = top + y * 2;
+                let sum = sample(x, y) + sample(x + 1, y) + sample(x, y + 1) + sample(x + 1, y + 1);
+                output.push(((sum + 2) / 4) as u8);
+            }
+        }
+        output
     }
 
     pub(super) fn baseline(&self, size: u32) -> i32 {
