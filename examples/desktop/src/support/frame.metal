@@ -26,10 +26,11 @@ vertex RasterVertex frame_vertex(const device FrameVertex* vertices [[buffer(0)]
 
 fragment float4 frame_fragment(RasterVertex input [[stage_in]],
                                texture2d<float> image [[texture(0)]],
-                               sampler sampling [[sampler(0)]]) {
+                               sampler sampling [[sampler(0)]],
+                               constant float2 &logical_per_pixel [[buffer(0)]]) {
     float2 uv = input.uv;
     if (input.uv_plane.z != 0.0) {
-        float2 point = input.position.xy - 0.5;
+        float2 point = input.position.xy * logical_per_pixel - 0.5;
         uv = input.uv_plane.xy + input.uv_gradient.xy * point.x
             + input.uv_gradient.zw * point.y;
     }

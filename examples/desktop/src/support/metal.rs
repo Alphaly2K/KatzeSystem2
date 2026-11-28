@@ -24,10 +24,12 @@ struct Vertex {
 struct Tile {
     texture: Texture,
     version: Option<CanvasTileVersion>,
+    mips_ready: bool,
 }
 
 struct ImageTexture {
     texture: Texture,
+    mips_ready: bool,
     // 保留来源分配，避免后续图像复用同一地址时误命中缓存。
     _source: Arc<Surface>,
 }
@@ -40,7 +42,7 @@ pub struct Renderer {
     pipelines: Vec<RenderPipelineState>,
     present_pipeline: RenderPipelineState,
     present_scene: Option<Texture>,
-    samplers: [SamplerState; 8],
+    samplers: [SamplerState; 12],
     white: Texture,
     tiles: Vec<Option<Tile>>,
     images: BTreeMap<usize, ImageTexture>,
@@ -108,7 +110,9 @@ impl Renderer {
             .map_err(|error| Error::new(0, error))?;
         let samplers = std::array::from_fn(|index| {
             let descriptor = SamplerDescriptor::new();
-            let filter = if index & 1 == 0 {
+            let mipmapped = index >= 8;
+            let address_index = if mipmapped { index - 8 } else { index >> 1 };
+            let filter = if !mipmapped && index & 1 == 0 {
                 MTLSamplerMinMagFilter::Nearest
             } else {
                 MTLSamplerMinMagFilter::Linear
@@ -119,8 +123,12 @@ impl Renderer {
             ];
             descriptor.set_min_filter(filter);
             descriptor.set_mag_filter(filter);
-            descriptor.set_address_mode_s(modes[(index >> 1) & 1]);
-            descriptor.set_address_mode_t(modes[(index >> 2) & 1]);
+            if mipmapped {
+                descriptor.set_mip_filter(MTLSamplerMipFilter::Linear);
+                descriptor.set_max_anisotropy(4);
+            }
+            descriptor.set_address_mode_s(modes[address_index & 1]);
+            descriptor.set_address_mode_t(modes[(address_index >> 1) & 1]);
             device.new_sampler(&descriptor)
         });
         let white = texture(&device, [1, 1], MTLTextureUsage::ShaderRead);
@@ -164,6 +172,8 @@ impl Renderer {
         if let Some(command) = self.previous.take() {
             command.wait_until_completed();
             if command.status() == MTLCommandBufferStatus::Error {
+                self.tiles.clear();
+                self.images.clear();
                 return Err(Error::new(0, "Metal 帧执行失败"));
             }
         }
@@ -187,7 +197,7 @@ impl Renderer {
         let Some(drawable) = layer.next_drawable() else {
             return Ok(false);
         };
-        self.prepare(triangles, canvas, size, filter)?;
+        self.prepare(triangles, canvas, size, filter, true)?;
         let command = self.queue.new_command_buffer().to_owned();
         self.encode_presentation(
             &command,
@@ -213,7 +223,7 @@ impl Renderer {
     ) -> Result<Surface> {
         validate_size(size)?;
         let mut surface = Surface::new(size)?;
-        self.prepare(triangles, canvas, size, filter)?;
+        self.prepare(triangles, canvas, size, filter, false)?;
         if self.offscreen.as_ref().is_none_or(|target| {
             target.width() != u64::from(size[0]) || target.height() != u64::from(size[1])
         }) {
@@ -221,7 +231,7 @@ impl Renderer {
         }
         let target = self.offscreen.as_deref().unwrap();
         let command = self.queue.new_command_buffer();
-        self.encode(command, target, triangles, canvas, filter, size);
+        self.encode(command, target, triangles, canvas, filter, size, false);
         if target.storage_mode() == MTLStorageMode::Managed {
             let blit = command.new_blit_command_encoder();
             blit.synchronize_resource(target);
@@ -253,7 +263,7 @@ impl Renderer {
         target: &TextureRef,
     ) -> Result<()> {
         validate_size(size)?;
-        self.prepare(&list.commands, canvas, size, list.filter)?;
+        self.prepare(&list.commands, canvas, size, list.filter, true)?;
         let command = self.queue.new_command_buffer().to_owned();
         self.encode_presentation(&command, target, &list.commands, canvas, list.filter, size);
         command.commit();
@@ -281,8 +291,9 @@ impl Renderer {
             descriptor.set_usage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
             self.present_scene = Some(self.device.new_texture(&descriptor));
         }
+        self.prepare_mipmaps(command, triangles);
         let scene = self.present_scene.as_deref().unwrap();
-        self.encode(command, scene, triangles, canvas, filter, size);
+        self.encode(command, scene, triangles, canvas, filter, size, true);
 
         let descriptor = RenderPassDescriptor::new();
         let color = descriptor.color_attachments().object_at(0).unwrap();
@@ -302,6 +313,7 @@ impl Renderer {
         canvas: &mut FrameCanvas<'_>,
         size: [u32; 2],
         filter: TextureFilter,
+        presenting: bool,
     ) -> Result<()> {
         self.wait()?;
         self.vertices.clear();
@@ -320,7 +332,10 @@ impl Renderer {
                 return Err(Error::new(0, "设备插值需要有限的 RHW"));
             }
             let [uv_plane, uv_gradient] = if textured {
-                affine_point_uv(triangle, filter)
+                affine_point_uv(
+                    triangle,
+                    sampling_filter(triangle.texture.as_ref().unwrap(), filter, presenting),
+                )
             } else {
                 [[0.; 4]; 2]
             };
@@ -401,8 +416,9 @@ impl Renderer {
                     || tile.texture.height() != u64::from(source.size()[1])
             }) {
                 *slot = Some(Tile {
-                    texture: texture(&self.device, source.size(), MTLTextureUsage::ShaderRead),
+                    texture: sampled_texture(&self.device, source.size()),
                     version: None,
+                    mips_ready: false,
                 });
             }
             let tile = slot.as_mut().unwrap();
@@ -414,6 +430,7 @@ impl Renderer {
                     source.stride() as u64,
                 );
                 tile.version = version;
+                tile.mips_ready = false;
             }
         }
         let mut images = BTreeMap::new();
@@ -439,7 +456,7 @@ impl Renderer {
                 image
             } else {
                 validate_size(source.size())?;
-                let texture = texture(&self.device, source.size(), MTLTextureUsage::ShaderRead);
+                let texture = sampled_texture(&self.device, source.size());
                 texture.replace_region(
                     region(source.size()),
                     0,
@@ -448,6 +465,7 @@ impl Renderer {
                 );
                 ImageTexture {
                     texture,
+                    mips_ready: false,
                     _source: source.clone(),
                 }
             };
@@ -458,6 +476,39 @@ impl Renderer {
         Ok(())
     }
 
+    fn prepare_mipmaps(&mut self, command: &CommandBufferRef, triangles: &[DrawCommand]) {
+        let mut blit = None;
+        for triangle in triangles.iter().filter(|triangle| !triangle.is_culled()) {
+            let Some(source) = &triangle.texture else {
+                continue;
+            };
+            if source.filter == Some(TextureFilter::Point) {
+                continue;
+            }
+            let resource = match &source.source {
+                TextureSource::Canvas(index) => self
+                    .tiles
+                    .get_mut(*index as usize)
+                    .and_then(Option::as_mut)
+                    .map(|tile| (&tile.texture, &mut tile.mips_ready)),
+                TextureSource::Image(image) => self
+                    .images
+                    .get_mut(&(Arc::as_ptr(image) as usize))
+                    .map(|image| (&image.texture, &mut image.mips_ready)),
+            };
+            if let Some((texture, ready)) = resource {
+                if !*ready && texture.mipmap_level_count() > 1 {
+                    blit.get_or_insert_with(|| command.new_blit_command_encoder())
+                        .generate_mipmaps(texture);
+                    *ready = true;
+                }
+            }
+        }
+        if let Some(blit) = blit {
+            blit.end_encoding();
+        }
+    }
+
     fn encode(
         &self,
         command: &CommandBufferRef,
@@ -466,6 +517,7 @@ impl Renderer {
         canvas: &FrameCanvas<'_>,
         filter: TextureFilter,
         size: [u32; 2],
+        presenting: bool,
     ) {
         let descriptor = RenderPassDescriptor::new();
         let color = descriptor.color_attachments().object_at(0).unwrap();
@@ -474,6 +526,11 @@ impl Renderer {
         color.set_store_action(MTLStoreAction::Store);
         color.set_clear_color(MTLClearColor::new(0., 0., 0., 0.));
         let encoder = command.new_render_command_encoder(descriptor);
+        let logical_per_pixel = [
+            size[0] as f32 / target.width() as f32,
+            size[1] as f32 / target.height() as f32,
+        ];
+        encoder.set_fragment_bytes(0, 8, logical_per_pixel.as_ptr().cast());
         encoder.set_render_pipeline_state(&self.pipelines[0]);
         let mut blend_mode = 0;
         let mut sampler_index = usize::MAX;
@@ -551,11 +608,16 @@ impl Renderer {
             let selected_filter = triangle
                 .texture
                 .as_ref()
-                .and_then(|t| t.filter)
-                .unwrap_or(filter);
-            let sampler = usize::from(selected_filter == TextureFilter::Linear)
-                | (usize::from(address[0] == TextureAddress::Wrap) << 1)
-                | (usize::from(address[1] == TextureAddress::Wrap) << 2);
+                .map_or(TextureFilter::Point, |source| {
+                    sampling_filter(source, filter, presenting)
+                });
+            let address_index = usize::from(address[0] == TextureAddress::Wrap)
+                | (usize::from(address[1] == TextureAddress::Wrap) << 1);
+            let sampler = if presenting && selected_filter == TextureFilter::Linear {
+                8 + address_index
+            } else {
+                (address_index << 1) | usize::from(selected_filter == TextureFilter::Linear)
+            };
             if sampler != sampler_index {
                 encoder.set_fragment_sampler_state(0, Some(&self.samplers[sampler]));
                 sampler_index = sampler;
@@ -586,6 +648,19 @@ impl Drop for Renderer {
     }
 }
 
+fn sampling_filter(
+    source: &FrameTexture,
+    filter: TextureFilter,
+    presenting: bool,
+) -> TextureFilter {
+    // The presentation host chooses the default while offscreen draws keep the list filter.
+    source.filter.unwrap_or(if presenting {
+        TextureFilter::Linear
+    } else {
+        filter
+    })
+}
+
 fn affine_point_uv(triangle: &DrawCommand, filter: TextureFilter) -> [[f32; 4]; 2] {
     let Some(texture) = &triangle.texture else {
         return [[0.; 4]; 2];
@@ -593,10 +668,7 @@ fn affine_point_uv(triangle: &DrawCommand, filter: TextureFilter) -> [[f32; 4]; 
     let rhw = triangle
         .vertices
         .map(|v| if v.rhw == 0. { 1. } else { v.rhw });
-    if texture.filter.unwrap_or(filter) != TextureFilter::Point
-        || rhw[0] <= 0.
-        || rhw.iter().any(|&v| v != rhw[0])
-    {
+    if filter != TextureFilter::Point || rhw[0] <= 0. || rhw.iter().any(|&v| v != rhw[0]) {
         return [[0.; 4]; 2];
     }
     // 直接按像素中心求仿射 UV，避免设备重心插值把精确 texel 边界推向相邻像素。
@@ -637,7 +709,22 @@ fn validate_size(size: [u32; 2]) -> Result<()> {
 }
 
 fn texture(device: &DeviceRef, size: [u32; 2], usage: MTLTextureUsage) -> Texture {
+    make_texture(device, size, usage, 1)
+}
+
+fn sampled_texture(device: &DeviceRef, size: [u32; 2]) -> Texture {
+    let levels = u64::from(size[0].max(size[1]).ilog2() + 1);
+    make_texture(device, size, MTLTextureUsage::ShaderRead, levels)
+}
+
+fn make_texture(
+    device: &DeviceRef,
+    size: [u32; 2],
+    usage: MTLTextureUsage,
+    levels: u64,
+) -> Texture {
     let descriptor = TextureDescriptor::new();
+    descriptor.set_mipmap_level_count(levels);
     descriptor.set_texture_type(MTLTextureType::D2);
     descriptor.set_width(u64::from(size[0]));
     descriptor.set_height(u64::from(size[1]));

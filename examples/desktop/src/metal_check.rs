@@ -22,7 +22,7 @@ fn check() -> Result<(), Box<dyn std::error::Error>> {
         graphics::RenderTarget,
         host::graphics::{
             DrawCommand, DrawList, FrameTexture, GraphicsBackend, ProjectedVertex, Rect, Surface,
-            TextureFilter, TextureSource, software::SoftwareBackend,
+            TextureAddress, TextureFilter, TextureSource, software::SoftwareBackend,
         },
     };
     use renderer::Renderer;
@@ -68,22 +68,26 @@ fn check() -> Result<(), Box<dyn std::error::Error>> {
     target.set_storage_mode(storage);
     let target = device.new_texture(&target);
     renderer.render_to_texture(&frame, &mut canvas.frame_canvas(), [8, 8], &target)?;
-    if storage == metal::MTLStorageMode::Managed {
-        let queue = renderer.device().new_command_queue();
-        let command = queue.new_command_buffer();
-        let blit = command.new_blit_command_encoder();
-        blit.synchronize_resource(&target);
-        blit.end_encoding();
-        command.commit();
-        command.wait_until_completed();
-    }
-    let mut pixels = [0u8; 8 * 8 * 4];
-    target.get_bytes(
-        pixels.as_mut_ptr().cast(),
-        32,
-        metal::MTLRegion::new_2d(0, 0, 8, 8),
-        0,
-    );
+    let read_target = |renderer: &Renderer| {
+        if storage == metal::MTLStorageMode::Managed {
+            let queue = renderer.device().new_command_queue();
+            let command = queue.new_command_buffer();
+            let blit = command.new_blit_command_encoder();
+            blit.synchronize_resource(&target);
+            blit.end_encoding();
+            command.commit();
+            command.wait_until_completed();
+        }
+        let mut pixels = [0u8; 8 * 8 * 4];
+        target.get_bytes(
+            pixels.as_mut_ptr().cast(),
+            32,
+            metal::MTLRegion::new_2d(0, 0, 8, 8),
+            0,
+        );
+        pixels
+    };
+    let pixels = read_target(&renderer);
     let pixel = |x: usize, y: usize| &pixels[(y * 8 + x) * 4..][..4];
     assert_eq!(pixel(1, 1), [255; 4]);
     assert_eq!(pixel(6, 6), [0; 4]);
@@ -103,6 +107,62 @@ fn check() -> Result<(), Box<dyn std::error::Error>> {
         pixel(edge + 1, 3)
     );
     println!("Metal presentation smoothed the diagonal and preserved flat pixels");
+
+    let checker = std::sync::Arc::new(Surface::from_bgra(
+        [8, 8],
+        (0..8)
+            .flat_map(|y| {
+                (0..8).flat_map(move |x| {
+                    let value = if (x + y) % 2 == 0 { 255 } else { 0 };
+                    [value, value, value, 255]
+                })
+            })
+            .collect(),
+    )?);
+    let textured = |indices: [usize; 3], filter| {
+        let points = [[0., 0.], [8., 0.], [0., 8.], [8., 8.]];
+        triangle(
+            indices.map(|i| points[i]),
+            [0xffffffff; 3],
+            Some(FrameTexture {
+                source: TextureSource::Image(checker.clone()),
+                uv: indices.map(|i| points[i].map(|axis| axis * 0.5 + 0.0625)),
+                address: [TextureAddress::Wrap; 2],
+                filter,
+            }),
+        )
+    };
+    for (filter, expected) in [(None, 128u8), (Some(TextureFilter::Point), 255)] {
+        let frame = DrawList {
+            commands: vec![textured([0, 1, 2], filter), textured([2, 1, 3], filter)],
+            filter: TextureFilter::Point,
+        };
+        renderer.render_to_texture(&frame, &mut canvas.frame_canvas(), [8, 8], &target)?;
+        let pixels = read_target(&renderer);
+        assert!(
+            pixels
+                .chunks_exact(4)
+                .all(|pixel| pixel[0].abs_diff(expected) <= 1 && pixel[3] == 255),
+            "checkerboard at 4x reduction: {:?}",
+            &pixels[..16]
+        );
+    }
+    let mut tiles = RenderTarget::from_tiles([8, 8], [1, 1], vec![Some((*checker).clone())])?;
+    let tile_quad = |indices| {
+        let mut command = textured(indices, None);
+        command.texture.as_mut().unwrap().source = TextureSource::Canvas(0);
+        command
+    };
+    let tiled = DrawList {
+        commands: vec![tile_quad([0, 1, 2]), tile_quad([2, 1, 3])],
+        filter: TextureFilter::Point,
+    };
+    renderer.render_to_texture(&tiled, &mut tiles.frame_canvas(), [8, 8], &target)?;
+    assert!(read_target(&renderer)[0].abs_diff(128) <= 1);
+    assert!(tiles.clear_rect(Rect::from_xywh(0, 0, 8, 8)));
+    renderer.render_to_texture(&tiled, &mut tiles.frame_canvas(), [8, 8], &target)?;
+    assert_eq!(read_target(&renderer), [0; 8 * 8 * 4]);
+    println!("Metal presentation reduced a checkerboard and preserved explicit point sampling");
 
     let mut cases = vec![];
     for offset in [0., 1. / 1024., 1. / 512., 0.25, 0.5, -0.5] {
