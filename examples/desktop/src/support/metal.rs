@@ -38,6 +38,8 @@ pub struct Renderer {
     device: Device,
     queue: CommandQueue,
     pipelines: Vec<RenderPipelineState>,
+    present_pipeline: RenderPipelineState,
+    present_scene: Option<Texture>,
     samplers: [SamplerState; 8],
     white: Texture,
     tiles: Vec<Option<Tile>>,
@@ -92,6 +94,18 @@ impl Renderer {
                     .map_err(|e| Error::new(0, e))?,
             );
         }
+        let present_vertex = library
+            .get_function("present_vertex", None)
+            .map_err(|error| Error::new(0, error))?;
+        let present_fragment = library
+            .get_function("present_antialias", None)
+            .map_err(|error| Error::new(0, error))?;
+        descriptor.set_vertex_function(Some(&present_vertex));
+        descriptor.set_fragment_function(Some(&present_fragment));
+        color.set_blending_enabled(false);
+        let present_pipeline = device
+            .new_render_pipeline_state(&descriptor)
+            .map_err(|error| Error::new(0, error))?;
         let samplers = std::array::from_fn(|index| {
             let descriptor = SamplerDescriptor::new();
             let filter = if index & 1 == 0 {
@@ -116,6 +130,8 @@ impl Renderer {
             device,
             queue,
             pipelines,
+            present_pipeline,
+            present_scene: None,
             samplers,
             white,
             tiles: Vec::new(),
@@ -172,11 +188,18 @@ impl Renderer {
             return Ok(false);
         };
         self.prepare(triangles, canvas, size, filter)?;
-        let command = self.queue.new_command_buffer();
-        self.encode(command, drawable.texture(), triangles, canvas, filter, size);
+        let command = self.queue.new_command_buffer().to_owned();
+        self.encode_presentation(
+            &command,
+            drawable.texture(),
+            triangles,
+            canvas,
+            filter,
+            size,
+        );
         command.present_drawable(drawable);
         command.commit();
-        self.previous = Some(command.to_owned());
+        self.previous = Some(command);
         Ok(true)
     }
 
@@ -231,11 +254,46 @@ impl Renderer {
     ) -> Result<()> {
         validate_size(size)?;
         self.prepare(&list.commands, canvas, size, list.filter)?;
-        let command = self.queue.new_command_buffer();
-        self.encode(command, target, &list.commands, canvas, list.filter, size);
+        let command = self.queue.new_command_buffer().to_owned();
+        self.encode_presentation(&command, target, &list.commands, canvas, list.filter, size);
         command.commit();
-        self.previous = Some(command.to_owned());
+        self.previous = Some(command);
         self.wait()
+    }
+
+    fn encode_presentation(
+        &mut self,
+        command: &CommandBufferRef,
+        target: &TextureRef,
+        triangles: &[DrawCommand],
+        canvas: &FrameCanvas<'_>,
+        filter: TextureFilter,
+        size: [u32; 2],
+    ) {
+        if self.present_scene.as_ref().is_none_or(|scene| {
+            scene.width() != target.width() || scene.height() != target.height()
+        }) {
+            let descriptor = TextureDescriptor::new();
+            descriptor.set_width(target.width());
+            descriptor.set_height(target.height());
+            descriptor.set_pixel_format(MTLPixelFormat::BGRA8Unorm);
+            descriptor.set_storage_mode(MTLStorageMode::Private);
+            descriptor.set_usage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
+            self.present_scene = Some(self.device.new_texture(&descriptor));
+        }
+        let scene = self.present_scene.as_deref().unwrap();
+        self.encode(command, scene, triangles, canvas, filter, size);
+
+        let descriptor = RenderPassDescriptor::new();
+        let color = descriptor.color_attachments().object_at(0).unwrap();
+        color.set_texture(Some(target));
+        color.set_load_action(MTLLoadAction::DontCare);
+        color.set_store_action(MTLStoreAction::Store);
+        let encoder = command.new_render_command_encoder(descriptor);
+        encoder.set_render_pipeline_state(&self.present_pipeline);
+        encoder.set_fragment_texture(0, Some(scene));
+        encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, 3);
+        encoder.end_encoding();
     }
 
     fn prepare(
