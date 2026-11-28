@@ -5,6 +5,7 @@ mod support;
 #[cfg(feature = "device-audio")]
 mod audio;
 mod api;
+mod cover;
 mod frames;
 mod input;
 #[cfg(target_os = "macos")]

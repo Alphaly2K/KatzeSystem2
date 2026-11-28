@@ -188,7 +188,11 @@ impl Archive {
             return Err("KIF 签名无效".into());
         }
         let count = u32::from_le_bytes(head[4..8].try_into().unwrap()) as usize;
-        let mut directory = vec![0; count * 72];
+        let bytes = count.checked_mul(72).ok_or("KIF directory overflow")?;
+        if bytes > 32 * 1024 * 1024 || bytes as u64 + 8 > file.len()? {
+            return Err("KIF directory exceeds archive bounds".into());
+        }
+        let mut directory = vec![0; bytes];
         file.read_exact_at(8, &mut directory)?;
         let encrypted = directory
             .get(..64)
@@ -273,7 +277,11 @@ impl Archive {
         let Some(position) = self.locate(name) else {
             return Ok(None);
         };
-        let entry = &self.entries[position];
+        self.open_index(position)
+    }
+
+    pub fn open_index(&self, position: usize) -> Result<Option<SharedSource>> {
+        let Some(entry) = self.entries.get(position) else { return Ok(None) };
         let source = KifEntrySource::new(
             self.file.clone(),
             entry.offset as u64,

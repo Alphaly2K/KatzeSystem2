@@ -41,6 +41,15 @@ typedef struct KatzeGameHostApiV1 {
 /* The table has process lifetime. Check its version, size and required fields. */
 const KatzeGameHostApiV1 *katze_game_get_api_v1(size_t *out_size);
 
+/* Read-only cover inspection without a mounted session. Paths are UTF-8.
+ * The callbacks borrow each name or top-down straight RGBA8 image until they
+ * return. Both functions return 1 for success and 0 otherwise. An entry of -1
+ * decodes an unpacked HG-3. Archive indices refer to the listed archive. */
+int32_t katze_game_cover_list_v1(const char *archive,
+    void (*entry)(size_t index, const uint8_t *name, size_t len));
+int32_t katze_game_cover_decode_v1(const char *path, int32_t index,
+    void (*image)(const uint8_t *pixels, size_t len, uint32_t width, uint32_t height));
+
 /* Get the runtime table from the same library via katze_system2_get_api.
  * Mount gives one create request. Keep it mounted through session destruction.
  * An empty encoding selects CP932. An empty save directory disables persistence.
